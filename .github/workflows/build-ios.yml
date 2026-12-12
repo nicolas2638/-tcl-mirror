@@ -32,6 +32,12 @@ jobs:
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
           xcodebuild -version | head -1 | grep -Eq '^Xcode 27\.'
+      - name: Check Android TV protocol framing
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcrun swiftc -swift-version 5 ios/Sources/TVWire.swift ios/Tests/TVWireChecks.swift -o "$RUNNER_TEMP/tv-wire-checks"
+          "$RUNNER_TEMP/tv-wire-checks"
       - name: Compile for physical iPhone
         shell: bash
         run: |

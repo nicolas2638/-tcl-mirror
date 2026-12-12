@@ -25,9 +25,10 @@
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_tclmirror._tcp</string>
+		<string>_androidtvremote2._tcp</string>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Trouver la télévision et lui transmettre ton écran sur ton réseau local.</string>
+	<string>Trouver ta télévision, la contrôler et lui transmettre ton écran et le son sur ton réseau local.</string>
 	<key>NSScreenCaptureUsageDescription</key>
 	<string>Envoyer ton écran et le son à la télévision que tu as associée.</string>
 	<key>UIApplicationSceneManifest</key>

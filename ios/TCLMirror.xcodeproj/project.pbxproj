@@ -108,11 +108,11 @@
 				<key>CODE_SIGN_STYLE</key>
 				<string>Automatic</string>
 				<key>CURRENT_PROJECT_VERSION</key>
-				<string>1</string>
+				<string>2</string>
 				<key>INFOPLIST_FILE</key>
 				<string>Info.plist</string>
 				<key>MARKETING_VERSION</key>
-				<string>0.1.0</string>
+				<string>0.2.0</string>
 				<key>PRODUCT_BUNDLE_IDENTIFIER</key>
 				<string>local.tclmirror.sender</string>
 				<key>PRODUCT_NAME</key>
@@ -136,11 +136,11 @@
 				<key>CODE_SIGN_STYLE</key>
 				<string>Automatic</string>
 				<key>CURRENT_PROJECT_VERSION</key>
-				<string>1</string>
+				<string>2</string>
 				<key>INFOPLIST_FILE</key>
 				<string>Info.plist</string>
 				<key>MARKETING_VERSION</key>
-				<string>0.1.0</string>
+				<string>0.2.0</string>
 				<key>PRODUCT_BUNDLE_IDENTIFIER</key>
 				<string>local.tclmirror.sender</string>
 				<key>PRODUCT_NAME</key>
@@ -240,6 +240,10 @@
 				<string>12CA69A4D33F7B86E2D91762</string>
 				<string>24DAE21683F2F855764670E3</string>
 				<string>F5CA9ACF30670F081CE800E6</string>
+				<string>B862E588A58141AB5069B3C2</string>
+				<string>7CC431F5D8C2912D58793CBE</string>
+				<string>1E4C2E0EED75C2A57E24C784</string>
+				<string>FEDC32EFAF03886547DCEE33</string>
 			</array>
 			<key>isa</key>
 			<string>PBXSourcesBuildPhase</string>
@@ -299,6 +303,10 @@
 				<string>9068EBC9AF7719B7DCB91CC7</string>
 				<string>DE03A397F1F9AC98D52639BE</string>
 				<string>F36D5698112C486EAD7E0B38</string>
+				<string>B7B39DB360F58C51015729F4</string>
+				<string>6EB419B413D98F180289EB5E</string>
+				<string>6FAF539BCE8B10383D2E2995</string>
+				<string>5A4B0873F8B2A4D48241F959</string>
 			</array>
 			<key>isa</key>
 			<string>PBXGroup</string>
@@ -382,6 +390,78 @@
 			<string>TCLMirror.app</string>
 			<key>sourceTree</key>
 			<string>BUILT_PRODUCTS_DIR</string>
+		</dict>
+		<key>B7B39DB360F58C51015729F4</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>TVWire.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>B862E588A58141AB5069B3C2</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>B7B39DB360F58C51015729F4</string>
+		</dict>
+		<key>6EB419B413D98F180289EB5E</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>TVIdentity.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>7CC431F5D8C2912D58793CBE</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>6EB419B413D98F180289EB5E</string>
+		</dict>
+		<key>6FAF539BCE8B10383D2E2995</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>AndroidTVRemote.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>1E4C2E0EED75C2A57E24C784</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>6FAF539BCE8B10383D2E2995</string>
+		</dict>
+		<key>5A4B0873F8B2A4D48241F959</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>TVRemoteView.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>FEDC32EFAF03886547DCEE33</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>5A4B0873F8B2A4D48241F959</string>
 		</dict>
 	</dict>
 	<key>rootObject</key>

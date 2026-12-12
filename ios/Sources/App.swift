@@ -2,7 +2,7 @@ import SwiftUI
 import Network
 
 @main struct TCLMirrorApp:App {
-    var body:some Scene{WindowGroup{MirrorView().preferredColorScheme(.dark)}}
+    var body:some Scene{WindowGroup{TCLRootView().preferredColorScheme(.dark)}}
 }
 
 final class Discovery:NSObject,ObservableObject,NetServiceBrowserDelegate,NetServiceDelegate {
@@ -21,7 +21,7 @@ final class Discovery:NSObject,ObservableObject,NetServiceBrowserDelegate,NetSer
 
 struct MirrorView:View {
     @StateObject private var discovery=Discovery()
-    @StateObject private var capture=CaptureController()
+    @ObservedObject var capture: CaptureController
     @State private var host=""
     @State private var port=""
     @State private var code=""
