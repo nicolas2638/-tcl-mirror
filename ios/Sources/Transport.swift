@@ -26,7 +26,7 @@ final class Transport {
         guard hex.count==32,hex.allSatisfy({$0.isHexDigit}) else { onError?("Le code TV doit contenir 32 caractères hexadécimaux.");return }
         let chars=Array(hex);var bytes=Data()
         for i in stride(from:0,to:32,by:2){guard let value=UInt8(String(chars[i...i+1]),radix:16)else{return};bytes.append(value)}
-        queue.async {
+        queue.async { [self] in
             self.closeInternal();let token=self.generation
             self.key=SymmetricKey(data:bytes);self.sequence=0;self.pending=0
             let tcp=NWProtocolTCP.Options();tcp.noDelay=true
@@ -50,10 +50,10 @@ final class Transport {
             guard error==nil,let data=data,data.count==count else{self.fail("Connexion interrompue.");return};done(data)
         }
     }
-    private func readAck(){readExact(4){header in
+    private func readAck(){readExact(4){ [self] header in
         let n=header.reduce(0){($0<<8)|Int($1)}
         guard n==61 else{self.fail("Réponse TV invalide.");return}
-        self.readExact(n){box in
+        self.readExact(n){ [self] box in
             do {
                 guard let key=self.key else{return}
                 let plain=try AES.GCM.open(AES.GCM.SealedBox(combined:box),using:key,authenticating:Data("TCLM1-TV".utf8)+self.challenge)

@@ -38,7 +38,9 @@ final class CaptureController:NSObject,ObservableObject,SCContentSharingPickerOb
         let rect=filter.contentRect;guard rect.width>0,rect.height>0 else{stop(message:"Dimensions de capture indisponibles.");return}
         let scale=Double(longEdge)/Double(max(rect.width,rect.height))
         let config=SCStreamConfiguration();config.width=max(16,Int(Double(rect.width)*scale)/2*2);config.height=max(16,Int(Double(rect.height)*scale)/2*2)
-        config.minimumFrameInterval=CMTime(value:1,timescale:Int32(fps));config.queueDepth=3
+        // minimumFrameInterval and queueDepth are unavailable on iOS.
+        // CapturePipeline limits video submissions to the selected frame rate;
+        // audio samples continue through their independent branch below.
         config.capturesAudio=captureAudio;config.sampleRate=48000;config.channelCount=2
         let output=CapturePipeline(fps:fps,bitrate:longEdge==1280 ? 4_000_000:8_000_000,transport:transport,fail:{[weak self] message in DispatchQueue.main.async{guard let self=self,self.generation==token else{return};self.stop(message:message)}})
         pipeline=output
@@ -74,7 +76,7 @@ private final class CapturePipeline:NSObject,SCStreamOutput {
     private let transport:Transport
     private let fps:Int
     private let fail:(String)->Void
-    private var lastVideo=Double.negativeInfinity
+    private var lastVideo = -Double.infinity
     private var closed=false
     init(fps:Int,bitrate:Int,transport:Transport,fail:@escaping(String)->Void){
         self.fps=fps;self.transport=transport;self.fail=fail
