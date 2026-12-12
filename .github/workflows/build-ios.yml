@@ -1,0 +1,81 @@
+name: Build iPhone IPA (unsigned)
+
+'on':
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['ios/**', '.github/workflows/build-ios.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 20
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - name: Read sources
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Check Apple toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          xcodebuild -version | head -1 | grep -Eq '^Xcode 27\.'
+      - name: Compile for physical iPhone
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project ios/TCLMirror.xcodeproj \
+            -target TCLMirror \
+            -configuration Release \
+            -sdk iphoneos \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            CONFIGURATION_BUILD_DIR="$RUNNER_TEMP/products" \
+            build 2>&1 | tee "$RUNNER_TEMP/xcodebuild.log"
+      - name: Package unsigned IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/products/TCLMirror.app"
+          test -f "$app/TCLMirror"
+          xcrun lipo -verify_arch arm64 "$app/TCLMirror"
+          mkdir -p "$RUNNER_TEMP/package/Payload" "$GITHUB_WORKSPACE/output"
+          ditto "$app" "$RUNNER_TEMP/package/Payload/TCLMirror.app"
+          cd "$RUNNER_TEMP/package"
+          zip -qry "$GITHUB_WORKSPACE/output/TCL-Mirror-unsigned.ipa" Payload
+          cd "$GITHUB_WORKSPACE/output"
+          shasum -a 256 TCL-Mirror-unsigned.ipa > SHA256.txt
+          printf '%s\n' \
+            'IPA compilée pour iPhone arm64, sans signature de distribution.' \
+            'Elle doit être signée avec un profil Apple valide pour ton iPhone avant installation.' \
+            'Aucun certificat, compte Apple ni mot de passe n’a été utilisé par ce workflow.' \
+            'Compilation réussie ne signifie pas recopie écran/son validée sur appareils.' \
+            > LIRE-AVANT-INSTALLATION.txt
+      - name: Save IPA
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: TCL-Mirror-unsigned-IPA
+          path: output/
+          if-no-files-found: error
+          retention-days: 1
+      - name: Save compiler log
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: xcode-build-log
+          path: ${{ runner.temp }}/xcodebuild.log
+          if-no-files-found: ignore
+          retention-days: 1
