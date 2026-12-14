@@ -1,0 +1,13 @@
+output/
+.build/
+DerivedData/
+*.p12
+*.jks
+*.keystore
+*.mobileprovision
+*.ipa
+*.apk
+*_password*
+__pycache__/
+*.pyc
+.gradle/

@@ -58,6 +58,7 @@ struct TVRemoteView: View {
                 }
                 Section {
                     Text(remote.status).font(.callout).accessibilityLabel("État : " + remote.status)
+                    if !remote.televisionModel.isEmpty { Text(remote.televisionModel).font(.footnote).foregroundStyle(.secondary) }
                     if remote.busy || remote.ready { Button("Déconnecter la télécommande") { remote.disconnect(); code = "" } }
                 }
                 Section("Navigation") {
@@ -89,11 +90,12 @@ struct TVRemoteView: View {
                 Section("Télévision") {
                     LazyVGrid(columns: columns, spacing: 12) {
                         key("Chaîne −", "minus", 167)
-                        key("Source", "rectangle.on.rectangle", 178)
+                        key("Source", "rectangle.on.rectangle") { remote.showSources() }
+                            .contextMenu { Button("Touche Source Android") { remote.pressCompatibility(178) } }
                         key("Chaîne +", "plus", 166)
-                        key("Guide", "list.bullet.rectangle", 172)
-                        key("Infos", "info.circle", 165)
-                        key("Réglages", "gearshape", 176)
+                        key("Guide", "list.bullet.rectangle") { remote.pressCompatibility(172) }
+                        key("Infos", "info.circle") { remote.showProgrammeInfo() }
+                        key("Réglages", "gearshape") { remote.pressCompatibility(176) }
                     }.padding(.vertical, 8)
                     DisclosureGroup("Pavé numérique") {
                         LazyVGrid(columns: columns, spacing: 12) {
@@ -104,7 +106,10 @@ struct TVRemoteView: View {
                         }.padding(.vertical, 8)
                     }
                     Button("Mettre la TV en veille", role: .destructive) { confirmPower = true }
-                    Button("Réveiller la TV connectée") { remote.press(224) }
+                    Button("Réveiller la TV connectée") { remote.wakeTelevision() }
+                    Button("Informations de la TV et de TCL Mirror") { remote.showTVInformation() }
+                    Text("Infos affiche les informations du programme lorsque l’application TV les propose. Source ouvre les entrées disponibles avec la nouvelle application TCL Mirror pour TV.")
+                        .font(.footnote).foregroundStyle(.secondary)
                 }.disabled(!remote.ready)
                 Section("À savoir") {
                     Text("La télécommande utilise Android TV Remote Service v2. Si aucune TV n’apparaît, saisis son IP et vérifie que ce service système est à jour sur la TV.")
@@ -118,7 +123,7 @@ struct TVRemoteView: View {
             }
             .navigationTitle("Télécommande")
             .confirmationDialog("Mettre la TV en veille ? La recopie sera interrompue sur la TV.", isPresented: $confirmPower, titleVisibility: .visible) {
-                Button("Mettre en veille", role: .destructive) { remote.press(223) }
+                Button("Mettre en veille", role: .destructive) { remote.sleepTelevision() }
             }
             .confirmationDialog("Oublier cette association sur l’iPhone ?", isPresented: $confirmForget, titleVisibility: .visible) {
                 Button("Oublier", role: .destructive) { remote.forget(host: host); code = "" }
@@ -126,7 +131,10 @@ struct TVRemoteView: View {
         }
     }
     private func key(_ title: String, _ symbol: String, _ code: UInt64) -> some View {
-        Button { remote.press(code) } label: {
+        key(title, symbol) { remote.press(code) }
+    }
+    private func key(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             VStack(spacing: 5) { Image(systemName: symbol).font(.title3); Text(title).font(.caption) }
                 .frame(maxWidth: .infinity, minHeight: 54)
         }.buttonStyle(.bordered).accessibilityLabel(title)

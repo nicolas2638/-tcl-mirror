@@ -1,0 +1,46 @@
+name: Build Android TV APK (unsigned)
+
+'on':
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['android/**', 'tests/**', '.github/workflows/build-android.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Read sources
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Check Android toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f "$ANDROID_HOME/platforms/android-35/android.jar"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/aapt2"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/d8"
+          java -version
+      - name: Test and compile Android TV
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tests/build_android.py --unsigned
+          cd output
+          sha256sum TCL-Mirror-TV-0.2.0-unsigned.apk apksigner.jar > SHA256.txt
+      - name: Save APK for local signing
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: TCL-Mirror-TV-unsigned
+          path: output/
+          if-no-files-found: error
+          retention-days: 1

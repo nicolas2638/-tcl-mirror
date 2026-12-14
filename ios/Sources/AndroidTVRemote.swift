@@ -11,6 +11,8 @@ final class AndroidTVRemote: ObservableObject {
     @Published private(set) var busy = false
     @Published private(set) var needsCode = false
     @Published private(set) var selectedHost = ""
+    @Published private(set) var televisionIsOn: Bool?
+    @Published private(set) var televisionModel = ""
     private var connection: NWConnection?
     private var identity: TVIdentity?
     private var peerCertificate: SecCertificate?
@@ -21,6 +23,7 @@ final class AndroidTVRemote: ObservableObject {
     private var phase = 0
     private var features: UInt64 = 0
     private var pendingWrites = 0
+    private var heldKeys = Set<UInt64>()
 
     func connect(host: String, pair: Bool) {
         disconnect()
@@ -120,10 +123,81 @@ final class AndroidTVRemote: ObservableObject {
         send(TVWire.data(10, TVWire.int(1, code) + TVWire.int(2, 3))) // SHORT: no stuck key on disconnect
     }
 
+    /// Some TV applications handle a real down/up pair but ignore the SHORT shortcut.
+    func pressCompatibility(_ code: UInt64) {
+        guard ready, features & 2 != 0, !heldKeys.contains(code) else { return }
+        let token = attempt
+        heldKeys.insert(code)
+        send(TVWire.data(10, TVWire.int(1, code) + TVWire.int(2, 1)))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
+            guard let self = self, self.attempt == token, self.heldKeys.remove(code) != nil else { return }
+            self.send(TVWire.data(10, TVWire.int(1, code) + TVWire.int(2, 2)))
+        }
+    }
+
+    func showSources() {
+        if !openTVHelper("sources") {
+            pressCompatibility(178)
+            status = "Commande Source envoyée. Cette TV ne permet pas l’ouverture du sélecteur TCL Mirror à distance."
+        }
+    }
+
+    func showProgrammeInfo() {
+        pressCompatibility(165)
+        status = "Commande Infos envoyée. Les informations disponibles dépendent du programme ou de l’application affichée sur la TV."
+    }
+
+    func showTVInformation() {
+        if !openTVHelper("info") {
+            status = "Cette TV ne permet pas d’ouvrir les informations TCL Mirror à distance. Dans le récepteur TCL Mirror, utilise le bouton Infos."
+        }
+    }
+
+    @discardableResult private func openTVHelper(_ action: String) -> Bool {
+        guard ready, features & 512 != 0 else { return false }
+        send(TVWire.data(90, TVWire.string(1, "tclmirror://remote/" + action)))
+        status = action == "sources"
+            ? "Ouverture des entrées TV… La nouvelle application TCL Mirror doit aussi être installée sur la télévision."
+            : "Ouverture des informations TCL Mirror sur la TV…"
+        return true
+    }
+
+    func sleepTelevision() {
+        guard ready else { return }
+        guard televisionIsOn != false else { status = "La TV indique qu’elle est déjà en veille."; return }
+        // POWER is accepted by more TV firmwares than SLEEP. Never send it twice:
+        // this is a toggle, and a delayed retry could wake the television again.
+        press(26)
+        status = "Commande de veille envoyée."
+    }
+
+    func wakeTelevision() {
+        guard ready else { return }
+        if televisionIsOn == false { press(26) } else { press(224) }
+        status = "Commande de réveil envoyée."
+    }
+
     func disconnect() {
+        // Flush the UP of a compatibility press before closing. If the network
+        // is already lost the release cannot be guaranteed; never keep a socket
+        // alive indefinitely while the app goes to the background.
+        let closing = connection
+        var releases = Data()
+        for code in heldKeys {
+            let payload = TVWire.data(10, TVWire.int(1, code) + TVWire.int(2, 2))
+            releases.append(TVWire.varint(UInt64(payload.count)) + payload)
+        }
+        heldKeys.removeAll()
         attempt = UUID(); timeout?.cancel(); timeout = nil
-        connection?.stateUpdateHandler = nil; connection?.cancel(); connection = nil
+        connection = nil
+        closing?.stateUpdateHandler = nil
+        if let closing = closing, !releases.isEmpty {
+            closing.send(content: releases, contentContext: .finalMessage, isComplete: true,
+                         completion: .contentProcessed { _ in closing.cancel() })
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { closing.cancel() }
+        } else { closing?.cancel() }
         ready = false; busy = false; needsCode = false; peerCertificate = nil
+        televisionIsOn = nil; televisionModel = ""
         framer = TVWire.Framer(); features = 0; phase = 0; pendingWrites = 0
         status = "Télécommande déconnectée."
     }
@@ -177,10 +251,16 @@ final class AndroidTVRemote: ObservableObject {
             switch field.number {
             case 1:
                 let config = try TVWire.fields(field.bytes)
-                features = (config.first(where: { $0.number == 1 })?.integer ?? 0) & 99 // PING, KEY, POWER, VOLUME
+                features = (config.first(where: { $0.number == 1 })?.integer ?? 0) & 611 // PING, KEY, POWER, VOLUME, APP_LINK
+                if let info = config.first(where: { $0.number == 2 }) {
+                    let details = try TVWire.fields(info.bytes)
+                    let model = details.first(where: { $0.number == 1 }).flatMap { String(data: $0.bytes, encoding: .utf8) } ?? ""
+                    let vendor = details.first(where: { $0.number == 2 }).flatMap { String(data: $0.bytes, encoding: .utf8) } ?? ""
+                    televisionModel = [vendor, model].filter { !$0.isEmpty }.joined(separator: " ")
+                }
                 guard features & 2 != 0 else { throw TVRemoteError.message("Cette TV n’accepte pas les touches Android TV Remote v2.") }
                 let device = TVWire.string(1, "iPhone") + TVWire.string(2, "TCL Mirror") + TVWire.int(3, 1)
-                    + TVWire.string(4, "1") + TVWire.string(5, "local.tclmirror.sender") + TVWire.string(6, "0.2.0")
+                    + TVWire.string(4, "1") + TVWire.string(5, "local.tclmirror.sender") + TVWire.string(6, "0.3.0")
                 send(TVWire.data(1, TVWire.int(1, features) + TVWire.data(2, device)))
             case 2: send(TVWire.data(2, TVWire.int(1, features)))
             case 8:
@@ -188,8 +268,12 @@ final class AndroidTVRemote: ObservableObject {
                 send(TVWire.data(9, TVWire.int(1, ping)))
             case 40:
                 guard features & 2 != 0 else { throw TVRemoteError.message("Initialisation TV incomplète.") }
-                ready = true; busy = false; status = "Télécommande connectée à \(selectedHost)."
-            case 3: throw TVRemoteError.message("La TV a signalé une erreur de commande. Reconnecte la télécommande.")
+                televisionIsOn = (try TVWire.fields(field.bytes).first(where: { $0.number == 1 })?.integer ?? 0) != 0
+                ready = true; busy = false
+                status = televisionIsOn == true ? "Télécommande connectée à \(selectedHost)." : "TV en veille · télécommande connectée."
+            case 3:
+                guard ready else { throw TVRemoteError.message("La TV a refusé l’initialisation de la télécommande.") }
+                status = "Cette commande a été refusée par la TV. Pour Source et les informations TCL Mirror, installe aussi la nouvelle application TV."
             default: break // Volume and other optional notifications do not require a reply.
             }
         }

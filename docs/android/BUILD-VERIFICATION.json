@@ -1,0 +1,20 @@
+{
+  "date": "2026-12-14",
+  "version": "0.2.0",
+  "version_code": 3,
+  "application": "local.tclmirror",
+  "min_android_api": 26,
+  "target_android_api": 35,
+  "protocol": 2,
+  "apk_built": false,
+  "build_blocker": "Android SDK 35 and build-tools 35.0.0 are not installed locally",
+  "srp_pairing_checks": 122,
+  "java_protocol_checks": 9,
+  "independent_python_crypto_check": true,
+  "clock_regression_checks": 35,
+  "build_script_syntax": true,
+  "device_tests": false,
+  "iphone_protocol_2_required": true,
+  "existing_android_signing_identity_required": true,
+  "java_syntax_files": 8
+}

@@ -22,8 +22,8 @@ final class Discovery:NSObject,ObservableObject,NetServiceBrowserDelegate,NetSer
 struct MirrorView:View {
     @StateObject private var discovery=Discovery()
     @ObservedObject var capture: CaptureController
-    @State private var host=""
-    @State private var port=""
+    @AppStorage("mirrorHost") private var host=""
+    @AppStorage("mirrorPort") private var port=""
     @State private var code=""
     @State private var profile=1
     @State private var fps=30
@@ -33,27 +33,51 @@ struct MirrorView:View {
             Form {
                 Section("Télévision") {
                     Text(discovery.message).foregroundStyle(.secondary)
-                    ForEach(discovery.televisions){tv in Button(tv.name){host=tv.host;port=String(tv.port)}}
-                    TextField("Adresse indiquée sur la TV",text:$host).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    TextField("Port indiqué sur la TV",text:$port).keyboardType(.numberPad)
-                    SecureField("Code d’association de la TV",text:$code).textInputAutocapitalization(.characters).autocorrectionDisabled()
+                    ForEach(discovery.televisions){tv in
+                        Button { host=tv.host;port=String(tv.port) } label: {
+                            HStack { Text(tv.name); Spacer(); if host==tv.host { Image(systemName:"checkmark.circle.fill") } }
+                        }
+                    }
+                    TextField("Code TV à 4 chiffres",text:$code)
+                        .keyboardType(.numberPad).textContentType(.oneTimeCode)
+                        .autocorrectionDisabled()
+                        .onChange(of:code) { _, value in
+                            let digits=String(value.filter { $0.isASCII && $0.isNumber }.prefix(4))
+                            if digits != value { code=digits }
+                        }
+                    Text("Ouvre la nouvelle application TCL Mirror sur la TV, puis entre ses 4 chiffres. Ce code est différent du code de la télécommande.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    DisclosureGroup("Connexion manuelle") {
+                        TextField("Adresse indiquée sur la TV",text:$host).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        TextField("Port indiqué sur la TV",text:$port).keyboardType(.numberPad)
+                    }
                 }.disabled(capture.busy)
                 Section("Image et son") {
-                    Picker("Qualité",selection:$profile){Text("720p · réseau lent").tag(0);Text("1080p · qualité").tag(1)}
-                    Picker("Cadence cible",selection:$fps){Text("30 images/s").tag(30);Text("60 images/s · à tester").tag(60)}
+                    Picker("Qualité",selection:$profile){Text("720p · réseau lent").tag(0);Text("1080p · qualité").tag(1);Text("Jusqu’à 4K · selon la TV").tag(2)}
+                    Picker("Cadence cible",selection:$fps){Text("30 images/s").tag(30);Text("60 images/s · selon la TV").tag(60)}
                     Toggle("Son des applications sur la TV",isOn:$sound)
-                    Text("Pas de microphone. Certaines applications protègent leur image ou leur son.").font(.footnote).foregroundStyle(.secondary)
+                    Text("La taille et la cadence s’adaptent à la TV. La recopie conserve la définition disponible sur l’iPhone. Certaines applications protègent leur image ou leur son.").font(.footnote).foregroundStyle(.secondary)
                 }.disabled(capture.busy)
                 Section {
                     if capture.busy {Button("Arrêter",role:.destructive){capture.stop()}}
                     else {Button("Associer et partager l’écran"){
                         guard let p=UInt16(port),p>0,!host.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{capture.status="Vérifie l’adresse et le port affichés sur la TV.";return}
-                        capture.begin(endpoint:.hostPort(host:NWEndpoint.Host(host.trimmingCharacters(in:.whitespacesAndNewlines)),port:NWEndpoint.Port(rawValue:p)!),code:code,longEdge:profile==0 ? 1280:1920,fps:fps,audio:sound)
+                        capture.begin(endpoint:.hostPort(host:NWEndpoint.Host(host.trimmingCharacters(in:.whitespacesAndNewlines)),port:NWEndpoint.Port(rawValue:p)!),code:code,longEdge:profile==0 ? 1280 : (profile==2 ? 3840 : 1920),fps:fps,audio:sound)
                     }.tint(.green)}
                     Text(capture.status).accessibilityLabel("État : "+capture.status)
                 }
-                Section("Prototype 0.1") {Text("Ouvre le récepteur TCL Mirror sur la télévision. Les deux appareils doivent partager le réseau local. La qualité et la latence dépendent de la TV et du Wi-Fi.").font(.footnote)}
+                Section("TCL Mirror 0.3") {Text("Ouvre le récepteur TCL Mirror sur la télévision. Les deux appareils doivent partager le réseau local. La qualité et la latence dépendent de la TV et du Wi-Fi.").font(.footnote)}
             }.navigationTitle("TCL Mirror")
+            .onReceive(discovery.$televisions) { televisions in
+                // A receiver chooses a new port when restarted. Refresh it from Bonjour
+                // even when a previous TV address is already remembered.
+                guard !capture.busy else { return }
+                if let tv=televisions.first(where: { $0.host==host }) {
+                    port=String(tv.port)
+                } else if host.isEmpty,televisions.count==1,let tv=televisions.first {
+                    host=tv.host;port=String(tv.port)
+                }
+            }
         }
     }
 }

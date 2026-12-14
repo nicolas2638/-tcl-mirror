@@ -1,28 +1,43 @@
-# TCL Mirror — compilation iPhone sur GitHub Actions
+# TCL Mirror — iPhone et Android TV
 
-Ce dossier contient uniquement les sources iPhone du prototype TCL Mirror et le workflow de compilation. Aucun compte Apple, certificat, clé d’association, donnée personnelle ni secret n’y est inclus.
+## Modification préparée le 14 décembre 2026
 
-**État : prêt à soumettre au compilateur, pas encore compilé.** Les éventuelles erreurs de compilation devront être corrigées à partir des journaux Xcode. L’application doit ensuite être signée et testée sur les appareils.
+Versions à utiliser ensemble : **iPhone 0.3.0 (build 3)** et **Android TV 0.2.0 (code 3)**.
+La préparation locale est faite. La compilation des applications et les essais sur les appareils ne sont pas encore validés pour cette révision.
+
+### Changements
+
+- Association de la recopie avec **4 chiffres**, zéros initiaux conservés. Le code est affiché par la TV ; il est distinct du code Android TV de la télécommande.
+- Authentification SRP-6a, bibliothèque Swift SRP épinglée à `8dca681a71b1a859c4e0ada43685414d4fc7f77c`. Le PIN ne devient pas la clé vidéo. Clé de trafic AES-GCM de 256 bits, dérivée du secret de session, messages et capacités authentifiés.
+- Découverte de la TV et actualisation de son port après un redémarrage. Erreurs de version, de code, de réseau et de décodeur affichées sur l’iPhone.
+- Source : sélecteur d’entrées fourni par l’APK TV ; touche Android disponible en secours dans le menu du bouton Source.
+- Infos : appui et relâchement Android, panneau d’informations de recopie dans TCL Mirror et panneau TV distinct. Les autres applications restent responsables de leurs informations de programme.
+- Veille : touche POWER, prise en compte de l’état communiqué par la TV, sans deuxième envoi automatique qui pourrait la réveiller.
+- Option **jusqu’à 4K à 30/60 images/s cibles**, uniquement parmi les modes annoncés par le décodeur TV. Repli annoncé vers 4K30, puis HD si nécessaire. Pas de mode 120 images/s non validé.
+- Résolution de capture préservée sans agrandissement artificiel. Dimensions réelles indiquées ; une définition source inférieure à 4K ne devient pas une image 4K native.
+
+Les deux nouvelles applications sont nécessaires pour la recopie : le protocole v2 n’est pas compatible avec l’ancien couple de versions. La télécommande système reste séparée de la recopie.
 
 ## Compilation proposée
 
-- Dépôt neuf `tcl-mirror` sur le compte GitHub de l’utilisateur.
-- Visibilité publique uniquement après son accord : n’importe qui pourra lire et copier le code.
-- Runner GitHub standard `xcode-27` (Apple Silicon), Xcode 27.2. Aucun runner payant `xlarge`.
-- Un job plafonné à 20 minutes, déclenché par la mise en ligne du code sur `main` ou manuellement.
-- Compilation arm64 pour un iPhone réel, sans signature et sans compte Apple.
-- Résultat attendu : `TCL-Mirror-unsigned.ipa` accompagné de son SHA-256. Les fichiers de résultat et journaux sont conservés un jour.
+- iPhone : workflow `build-ios.yml`, runner standard `xcode-27`, Xcode 27.2, arm64, sans signature ; contrôles de protocole et de SRP avant compilation.
+- Android : workflow `build-android.yml`, runner standard `ubuntu-24.04`, Android SDK 35/build-tools 35.0.0, contrôles Java avant création de l’APK non signée.
+- La signature Android doit être faite avec l’identité privée déjà conservée, hors du dépôt et hors des runners publics. Le fichier `apksigner.jar` du SDK est joint à l’artefact de compilation pour cette étape locale.
+- Aucun compte Apple, mot de passe, certificat ou secret utilisateur ne doit entrer dans ce dépôt public.
+- Les workflows se déclenchent sur les changements pertinents publiés sur `main`, ou manuellement. Leur lancement attend l’accord demandé par l’utilisateur.
 
-Les runners standard des dépôts publics sont gratuits. Les dépôts privés consomment le quota du compte et peuvent être facturés s’il est dépassé ; ce workflow n’autorise ni achat ni activation de paiement. Les quotas de stockage GitHub restent applicables aux résultats.
+L’IPA doit ensuite être signée pour l’iPhone, par exemple dans Sideloadly avec le compte Apple de l’utilisateur. Une compilation réussie ne valide pas à elle seule le comportement sur une TCL réelle.
 
-## Installation ultérieure
+## Validation
 
-Le fichier IPA compilé n’est pas directement installable en le touchant sur l’iPhone. Il doit être signé avec un profil Apple valide pour l’appareil, via une méthode de développement ou de distribution autorisée. Cette étape est distincte de la compilation gratuite. Ne pas mettre d’identifiants Apple ni de certificat privé dans ce dépôt public.
+Analyse syntaxique Swift et cohérence du projet Xcode, contrôles indépendants Java/Python du protocole SRP/AES et du remplissage des entiers. Les contrôles Swift et la compilation complète nécessitent les SDK du runner. Les boutons Source/Infos et la veille doivent être essayés sur le firmware TCL utilisé.
 
-Le récepteur Android TV fourni séparément reste nécessaire. La fluidité, la capture audio, le fonctionnement en arrière-plan et la compatibilité TCL ne sont pas prouvés par une compilation réussie.
+## Sources de protocole et API
 
-## Références vérifiées le 12 décembre 2026
-
-- https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md
-- https://docs.github.com/en/actions/how-tos/write-workflows/choose-where-workflows-run/choose-the-runner-for-a-job
-- https://docs.github.com/en/billing/concepts/product-billing/github-actions
+- https://www.rfc-editor.org/rfc/rfc5054.html
+- https://github.com/adam-fowler/swift-srp
+- https://github.com/tronikos/androidtvremote2
+- https://developer.android.com/reference/android/view/KeyEvent
+- https://developer.android.com/reference/android/media/tv/TvInputInfo
+- https://developer.android.com/reference/android/media/MediaCodecInfo.VideoCapabilities
+- https://developer.apple.com/documentation/screencapturekit/sccontentfilter/pointpixelscale
