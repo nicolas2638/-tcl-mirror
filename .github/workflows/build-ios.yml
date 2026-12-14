@@ -49,19 +49,20 @@ jobs:
           set -euo pipefail
           xcodebuild \
             -project ios/TCLMirror.xcodeproj \
-            -target TCLMirror \
+            -scheme TCLMirror \
             -configuration Release \
             -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/tcl-derived-data" \
             -clonedSourcePackagesDirPath "$RUNNER_TEMP/tcl-spm" \
             ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
-            CONFIGURATION_BUILD_DIR="$RUNNER_TEMP/products" \
             build 2>&1 | tee "$RUNNER_TEMP/xcodebuild.log"
       - name: Package unsigned IPA
         shell: bash
         run: |
           set -euo pipefail
-          app="$RUNNER_TEMP/products/TCLMirror.app"
+          app="$RUNNER_TEMP/tcl-derived-data/Build/Products/Release-iphoneos/TCLMirror.app"
           test -f "$app/TCLMirror"
           xcrun lipo -verify_arch arm64 "$app/TCLMirror"
           mkdir -p "$RUNNER_TEMP/package/Payload" "$GITHUB_WORKSPACE/output"
