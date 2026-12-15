@@ -31,3 +31,14 @@ for path, changes in edits.items():
 for path,text in updated.items():
     (root/path).write_text(text)
 print("Patched",len(updated),"files; upstream license retained.")
+
+# TCL Mirror 1.1.0 additions, also copied into the source snapshot.
+import shutil
+here = Path(__file__).resolve().parent
+subprocess.run(["git", "apply", "--whitespace=error", str(here/"tcl-110.patch")], cwd=root, check=True)
+for f in ("HapTv.java","TvKeys.java","TvRemote.kt"):
+    lang = "java" if f.endswith(".java") else "kotlin"
+    rel = Path("app/src/main")/lang/"io/github/jqssun/airplay/service"/f
+    (root/rel).parent.mkdir(parents=True,exist_ok=True)
+    shutil.copyfile(here/f,root/rel)
+    subprocess.run(["git","add","-N","--",str(rel)],cwd=root,check=True)

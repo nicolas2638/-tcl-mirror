@@ -1,0 +1,689 @@
+--- a/app/src/main/kotlin/io/github/jqssun/airplay/AirPlayApp.kt
++++ b/app/src/main/kotlin/io/github/jqssun/airplay/AirPlayApp.kt
+@@ -4,4 +4,17 @@
+ import dagger.hilt.android.HiltAndroidApp
+ 
+ @HiltAndroidApp
+-class AirPlayApp : Application()
++class AirPlayApp : Application() {
++    override fun onCreate() {
++        super.onCreate()
++        val p = getSharedPreferences(Prefs.NAME, MODE_PRIVATE)
++        if (!p.getBoolean("tcl_110", false)) {
++            val edit = p.edit()
++            if (p[Prefs.RESOLUTION] == "1280x720" && p[Prefs.MAX_FPS] == 30) {
++                edit.putString(Prefs.RESOLUTION.key, "1600x900").putInt(Prefs.MAX_FPS.key, 45)
++            }
++            if (!p.contains(Prefs.ENFORCE_SDR.key)) edit.putBoolean(Prefs.ENFORCE_SDR.key, false)
++            edit.putBoolean("tcl_110", true).apply()
++        }
++    }
++}
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -48,6 +48,7 @@
+ 
+         <service
+             android:name=".service.AirPlayService"
++            android:stopWithTask="false"
+             android:foregroundServiceType="connectedDevice|mediaPlayback"
+             android:exported="false" />
+ 
+--- a/app/src/main/kotlin/io/github/jqssun/airplay/BootReceiver.kt
++++ b/app/src/main/kotlin/io/github/jqssun/airplay/BootReceiver.kt
+@@ -16,6 +16,6 @@
+ 
+         val serviceIntent = Intent(context, AirPlayService::class.java)
+             .setAction(AirPlayService.ACTION_START_SERVER)
+-        ContextCompat.startForegroundService(context, serviceIntent)
++        runCatching { ContextCompat.startForegroundService(context, serviceIntent) }
+     }
+ }
+--- a/app/src/main/kotlin/io/github/jqssun/airplay/MainActivity.kt
++++ b/app/src/main/kotlin/io/github/jqssun/airplay/MainActivity.kt
+@@ -161,6 +161,16 @@
+         }
+     }
+ 
++    override fun onResume() {
++        super.onResume()
++        io.github.jqssun.airplay.service.TvRemote.screen = java.lang.ref.WeakReference<android.app.Activity>(this)
++    }
++
++    override fun onPause() {
++        io.github.jqssun.airplay.service.TvRemote.screen.clear()
++        super.onPause()
++    }
++
+     override fun onStart() {
+         super.onStart()
+         _syncLocalNetwork()
+--- a/app/src/main/kotlin/io/github/jqssun/airplay/Prefs.kt
++++ b/app/src/main/kotlin/io/github/jqssun/airplay/Prefs.kt
+@@ -78,7 +78,7 @@
+     val BOOT_AUTO_START = bool("boot_auto_start", false)
+     val RUN_IN_BACKGROUND = bool("run_in_background", true)
+     val H265 = str("h265", OFF, restart = true) { it in setOf(AUTO, ON, OFF) }
+-    val ENFORCE_SDR = bool("enforce_sdr", true, restart = true)
++    val ENFORCE_SDR = bool("enforce_sdr", false, restart = true)
+     val KEY_ALLOW_FRAME_DROP = bool(MediaFormat.KEY_ALLOW_FRAME_DROP, true, restart = true)
+     val KEY_PRIORITY = bool(MediaFormat.KEY_PRIORITY, true, restart = true)
+     val LOW_LATENCY = bool("low_latency", false)
+@@ -97,12 +97,13 @@
+     val AAC_ENABLED = bool("aac_enabled", true, restart = true)
+     // on: sender volume drives receiver volume; off: volume = receiver volume x sender volume
+     val SYNC_CLIENT_VOLUME = bool("sync_client_volume", true)
+-    val RESOLUTION = str("resolution", "1280x720", restart = true) { it in setOf(AUTO, PORTRAIT, LANDSCAPE) || SIZE.matches(it) }
+-    val MAX_FPS = int("max_fps", 30, 1..Int.MAX_VALUE, restart = true)
++    val RESOLUTION = str("resolution", "1600x900", restart = true) { it in setOf(AUTO, PORTRAIT, LANDSCAPE) || SIZE.matches(it) }
++    val MAX_FPS = int("max_fps", 45, 1..Int.MAX_VALUE, restart = true)
+     val OVERSCANNED = bool("overscanned", false, restart = true)
+     val REQUIRE_PIN = bool("require_pin", false, restart = true)
+     val ALLOW_NEW_CONN = bool("allow_new_conn", true, restart = true)
+     val AUDIO_LATENCY_MS = int("audio_latency_ms", -1, -1..1000, restart = true)
++    val COLOR = str("tcl_color", "soft") { it in setOf("natural", "soft", "strong") }
+     val DEBUG_ENABLED = bool("debug_enabled", false)
+     val DEVELOPER_OPTIONS = bool("developer_options", false)
+     val BENCHMARK_LOG = bool("benchmark_log", false, restart = true)
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -33,8 +33,8 @@
+         applicationId = "local.tclmirror.airplay"
+         minSdk = 23
+         targetSdk = 37
+-        versionCode = 1
+-        versionName = "1.0.0-tcl"
++        versionCode = 2
++        versionName = "1.1.0-tcl"
+ 
+         externalNativeBuild {
+             cmake {
+@@ -112,6 +112,7 @@
+ }
+ 
+ dependencies {
++    implementation("org.bouncycastle:bcprov-jdk18on:1.83")
+     implementation(libs.androidx.core.ktx)
+     implementation(libs.androidx.activity.compose)
+     implementation(libs.androidx.lifecycle.runtime)
+--- a/app/src/main/kotlin/io/github/jqssun/airplay/discovery/NsdServiceManager.kt
++++ b/app/src/main/kotlin/io/github/jqssun/airplay/discovery/NsdServiceManager.kt
+@@ -45,8 +45,12 @@
+                 Log.e(TAG, "${s.type} unregister failed: $code")
+             }
+         }
+-        nsdManager.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener)
+-        registrations += listener
++        try {
++            nsdManager.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener)
++            registrations += listener
++        } catch (e: RuntimeException) {
++            Log.w(TAG, "mDNS: ${s.type} unavailable", e)
++        }
+     }
+ 
+     fun release() {
+@@ -54,7 +58,7 @@
+             try { nsdManager.unregisterService(it) } catch (_: Exception) {}
+         }
+         registrations.clear()
+-        multicastLock?.release()
++        runCatching { multicastLock?.release() }
+         multicastLock = null
+     }
+ 
+--- a/app/src/main/kotlin/io/github/jqssun/airplay/renderer/VideoPipeline.kt
++++ b/app/src/main/kotlin/io/github/jqssun/airplay/renderer/VideoPipeline.kt
+@@ -30,6 +30,14 @@
+     private var aPos = 0
+     private var aTex = 0
+     private var uTexMatrix = 0
++    private var uColor = -1
++    @Volatile private var color = 0f
++    private var repaint = false
++    fun setColor(mode: String) = synchronized(lock) {
++        color = when (mode) { "soft" -> 1f; "strong" -> 2f; else -> 0f }
++        repaint = true
++        lock.notifyAll()
++    }
+     private val texMatrix = FloatArray(16)
+     private var hasFrame = false
+ 
+@@ -89,8 +97,11 @@
+             var newDisplay: Surface? = null
+             var displayChanged = false
+             var doFrame = false
++            var redraw = false
+             synchronized(lock) {
+-                while (running && !frameAvailable && !displayDirty) lock.wait()
++                while (running && !frameAvailable && !displayDirty && !repaint) lock.wait()
++                redraw = repaint
++                repaint = false
+                 if (running && displayDirty) {
+                     newDisplay = pendingDisplay
+                     displayChanged = true
+@@ -104,8 +115,14 @@
+             if (!running) break
+             if (displayChanged) _bindDisplay(newDisplay)
+             if (doFrame) _consumeAndDraw()
++            else if (redraw && !displayChanged && hasFrame && window != EGL14.EGL_NO_SURFACE) _render()
+         }
+         _releaseGl()
++        synchronized(lock) {
++            hasFrame = false
++            displayDirty = pendingDisplay != null
++            frameAvailable = false
++        }
+     }
+ 
+     private fun _bindDisplay(surface: Surface?) {
+@@ -153,6 +170,7 @@
+         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, oesTex)
+         GLES20.glUniformMatrix4fv(uTexMatrix, 1, false, texMatrix, 0)
++        if (uColor >= 0) GLES20.glUniform1f(uColor, color)
+         GLES20.glEnableVertexAttribArray(aPos)
+         GLES20.glVertexAttribPointer(aPos, 2, GLES20.GL_FLOAT, false, 0, POS)
+         GLES20.glEnableVertexAttribArray(aTex)
+@@ -164,10 +182,17 @@
+     }
+ 
+     private fun _initGl() {
+-        program = _buildProgram()
++        program = _buildProgram(FRAG)
++        val linked = IntArray(1)
++        GLES20.glGetProgramiv(program, GLES20.GL_LINK_STATUS, linked, 0)
++        if (linked[0] == 0) {
++            GLES20.glDeleteProgram(program)
++            program = _buildProgram(ORIGINAL)
++        }
+         aPos = GLES20.glGetAttribLocation(program, "aPos")
+         aTex = GLES20.glGetAttribLocation(program, "aTex")
+         uTexMatrix = GLES20.glGetUniformLocation(program, "uTexMatrix")
++        uColor = GLES20.glGetUniformLocation(program, "uColor")
+         val tex = IntArray(1)
+         GLES20.glGenTextures(1, tex, 0)
+         oesTex = tex[0]
+@@ -184,9 +209,9 @@
+         }
+     }
+ 
+-    private fun _buildProgram(): Int {
++    private fun _buildProgram(fragment: String): Int {
+         val vs = _shader(GLES20.GL_VERTEX_SHADER, VERT)
+-        val fs = _shader(GLES20.GL_FRAGMENT_SHADER, FRAG)
++        val fs = _shader(GLES20.GL_FRAGMENT_SHADER, fragment)
+         return GLES20.glCreateProgram().also {
+             GLES20.glAttachShader(it, vs)
+             GLES20.glAttachShader(it, fs)
+@@ -239,7 +264,25 @@
+             "  vTex = (uTexMatrix * vec4(aTex, 0.0, 1.0)).xy;\n" +
+             "}\n"
+ 
+-        private const val FRAG =
++        // Preserve neutral greys. Taper chroma near gamut limits without crushing the ends.
++        private const val FRAG = """#extension GL_OES_EGL_image_external : require
++precision mediump float;
++varying vec2 vTex;
++uniform samplerExternalOES sTex;
++uniform float uColor;
++void main() {
++    vec4 src = texture2D(sTex, vTex);
++    vec3 rgb = src.rgb;
++    float y = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
++    float high = max(rgb.r, max(rgb.g, rgb.b));
++    float low = min(rgb.r, min(rgb.g, rgb.b));
++    float headroom = clamp(min(low, 1.0-high)*8.0, 0.0, 1.0);
++    rgb += (rgb - vec3(y)) * (0.075 * uColor * headroom);
++    rgb += (rgb - vec3(0.5)) * rgb * (vec3(1.0) - rgb) * (0.13 * uColor);
++    gl_FragColor = vec4(clamp(rgb, 0.0, 1.0), src.a);
++}
++"""
++        private const val ORIGINAL =
+             "#extension GL_OES_EGL_image_external : require\n" +
+             "precision mediump float;\n" +
+             "varying vec2 vTex;\n" +
+--- a/app/src/main/kotlin/io/github/jqssun/airplay/renderer/VideoRenderer.kt
++++ b/app/src/main/kotlin/io/github/jqssun/airplay/renderer/VideoRenderer.kt
+@@ -31,7 +31,18 @@
+     @Volatile var droppedFrames = 0L; private set
+     @Volatile var framePacingJitterUs = 0L; private set
+ 
+-    var enforceSdr = true
++    fun setColor(mode: String) = pipeline.setColor(mode)
++
++    fun safeFps(w: Int, h: Int, target: Int): Int {
++        if (w != 1600 || h != 900 || target != 45) return target
++        val info = avcDecoder ?: return 30
++        return runCatching {
++            val caps = info.videoCaps(DecoderSelector.AVC)
++            if (caps.areSizeAndRateSupported(w, h, 45.0)) 45 else 30
++        }.getOrDefault(30)
++    }
++
++    var enforceSdr = false
+     var keyAllowFrameDrop = true
+     var scheduledOutputBufferRelease = true
+     var benchmarkLog = false
+--- a/app/src/main/kotlin/io/github/jqssun/airplay/service/AirPlayService.kt
++++ b/app/src/main/kotlin/io/github/jqssun/airplay/service/AirPlayService.kt
+@@ -78,7 +78,56 @@
+ 
+ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
+ 
++    private val tclRemote by lazy { TvRemote(this) }
+     private var nativeHandle = 0L
++    private var advertised = emptyList<MdnsService>()
++    private val refresh = Runnable {
++        if (_serverState.value == ServerState.RUNNING && _connectionCount.value == 0 &&
++            advertised.isNotEmpty() && !prefs[Prefs.USB_ONLY]) {
++            nsdManager?.release()
++            nsdManager = NsdServiceManager(this).apply {
++                acquireMulticastLock()
++                register(advertised)
++            }
++        }
++        tclRemote.networkChanged()
++    }
++    private fun refreshLater() {
++        _mainHandler.removeCallbacks(refresh)
++        _mainHandler.postDelayed(refresh, 2200L)
++    }
++    private val screen = object : BroadcastReceiver() {
++        override fun onReceive(context: Context, intent: Intent) {
++            if (intent.action == Intent.ACTION_SCREEN_ON) refreshLater()
++        }
++    }
++    private val networkMonitor = object : android.net.ConnectivityManager.NetworkCallback() {
++        override fun onAvailable(network: android.net.Network) { _mainHandler.post { refreshLater() } }
++        override fun onLost(network: android.net.Network) { _mainHandler.post { refreshLater() } }
++    }
++    private val manager by lazy { getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager }
++    private var monitoring = false
++    private fun watchNetwork() {
++        if (monitoring) return
++        monitoring = true
++        ContextCompat.registerReceiver(this, screen, IntentFilter(Intent.ACTION_SCREEN_ON), ContextCompat.RECEIVER_NOT_EXPORTED)
++        runCatching {
++            val request = android.net.NetworkRequest.Builder()
++                .addTransportType(android.net.NetworkCapabilities.TRANSPORT_WIFI)
++                .addTransportType(android.net.NetworkCapabilities.TRANSPORT_ETHERNET).build()
++            manager.registerNetworkCallback(request, networkMonitor)
++        }
++    }
++    private fun unwatch() {
++        if (monitoring) {
++            monitoring = false
++            runCatching { manager.unregisterNetworkCallback(networkMonitor) }
++            runCatching { unregisterReceiver(screen) }
++        }
++        _mainHandler.removeCallbacks(refresh)
++        advertised = emptyList()
++        tclRemote.stop()
++    }
+     private var nsdManager: NsdServiceManager? = null
+     private var usbAdvertiser: UsbMdnsAdvertiser? = null
+     private var wakeLock: PowerManager.WakeLock? = null
+@@ -328,6 +377,9 @@
+             }
+         }
+         lifecycleScope.launch {
++            prefs.observe { this[Prefs.COLOR] }.collect { videoRenderer.setColor(it) }
++        }
++        lifecycleScope.launch {
+             prefs.audioConfigFlow()
+                 .debounce(AUDIO_CONFIG_DEBOUNCE_MS)
+                 .collect { audioRenderer.updateConfig(it) }
+@@ -348,12 +400,14 @@
+     }
+ 
+     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+-        if (intent?.action == ACTION_START_SERVER) {
++        super.onStartCommand(intent, flags, startId)
++        if (intent?.action == ACTION_START_SERVER || (intent == null && prefs[Prefs.RUN_IN_BACKGROUND])) {
+             promoteToForeground()
+             _startServer(ensureServiceStarted = false)
+             if (_serverState.value != ServerState.RUNNING) stopSelf(startId)
+         }
+-        return START_NOT_STICKY
++        return if (_serverState.value == ServerState.RUNNING && prefs[Prefs.RUN_IN_BACKGROUND])
++            START_STICKY else START_NOT_STICKY
+     }
+ 
+     fun startServer() {
+@@ -396,11 +450,17 @@
+         audioRenderer.attachEngine(nativeHandle)
+ 
+         // apply settings from preferences
+-        val maxFps = prefs[Prefs.MAX_FPS]
++        var maxFps = prefs[Prefs.MAX_FPS]
+         val overscanned = prefs[Prefs.OVERSCANNED]
+         val audioLatencyMs = prefs[Prefs.AUDIO_LATENCY_MS]
+         val (reqW, reqH) = _displaySize(clamp = false)
+         val h265 = videoRenderer.selectDecoders(reqW, reqH, maxFps, Prefs.forced(prefs[Prefs.H265]))
++        maxFps = videoRenderer.safeFps(reqW, reqH, maxFps)
++        if (maxFps != prefs[Prefs.MAX_FPS]) {
++            videoRenderer.selectDecoders(reqW, reqH, maxFps, Prefs.forced(prefs[Prefs.H265]))
++            log("Cadence adaptée au décodeur : $maxFps")
++        }
++        videoRenderer.setColor(prefs[Prefs.COLOR])
+         val alac = prefs[Prefs.ALAC_ENABLED]
+         val aac = prefs[Prefs.AAC_ENABLED]
+ 
+@@ -456,7 +516,9 @@
+                 log(if (iface == null) "USB link down" else "USB link up on $iface (${addr?.hostAddress})")
+             }.apply { start() }
+         } else {
++            advertised = services
+             nsdManager?.register(services)
++            watchNetwork()
+         }
+ 
+         _serverState.value = ServerState.RUNNING
+@@ -464,6 +526,7 @@
+             ContextCompat.startForegroundService(this, Intent(this, AirPlayService::class.java))
+         }
+         promoteToForeground()
++        if (!prefs[Prefs.USB_ONLY]) tclRemote.start()
+         log("Server started on port $port")
+     }
+ 
+@@ -532,6 +595,7 @@
+     }
+ 
+     private fun _shutdown() {
++        unwatch()
+         audioRenderer.detachEngine()
+         if (nativeHandle != 0L) {
+             NativeBridge.nativeStop(nativeHandle)
+@@ -660,6 +724,7 @@
+         _videoPlaybackSize.value = null
+         _videoTitle.value = ""
+         _videoPlaybackActive.value = true
++        if (shouldLaunchOnConnect()) launchMainActivity()
+         airPlayVideoPlayer.play(location, startPositionSeconds)
+         // claim media-button routing for keys that arrive as media-session events
+         mediaSession?.isActive = true
+@@ -694,7 +759,9 @@
+             _videoAspect.value = w / h
+             _videoResolution.value = "${w.toInt()}x${h.toInt()}"
+             videoRenderer.setResolution(w.toInt(), h.toInt())
++            val first = !_mirroringActive.value
+             _mirroringActive.value = true
++            if (first && shouldLaunchOnConnect()) launchMainActivity()
+         }
+         log("Video size: ${srcW}x${srcH} -> ${w}x${h}")
+     }
+@@ -794,15 +861,14 @@
+     }
+ 
+     override fun onConnectionInit() {
+-        val firstConnection = _connectionCount.value == 0
+         _connectionCount.value++
+         log("Sender connected (${_connectionCount.value})")
+-        if (firstConnection && shouldLaunchOnConnect()) launchMainActivity()
+     }
+ 
+     override fun onConnectionDestroy() {
+         _connectionCount.value = (_connectionCount.value - 1).coerceAtLeast(0)
+         if (_connectionCount.value == 0) {
++            _mirroringActive.value = false
+             // clients may drop without POST /stop; must run before the poll-state reset
+             _endVideoPlayback("AirPlay Video stopped (disconnect)")
+             // last client gone: release audio output devices to save power
+@@ -837,6 +903,7 @@
+ 
+     override fun onDisplayPin(pin: String) {
+         if (_lastPin == pin) return
++        if (shouldLaunchOnConnect()) launchMainActivity()
+         _lastPin = pin
+         pinCallback?.invoke(pin)
+         _updateMediaNotification()
+@@ -1131,7 +1198,9 @@
+                 builder.addAction(android.R.drawable.ic_media_next, "Next", _mediaAction(ACTION_NEXT))
+             }
+         } else {
+-            if (_lastPin != null) {
++            if (_mirroringActive.value && _lastPin == null) {
++                builder.setContentTitle("TCL Mirror AirPlay").setContentText("Ouvrir la recopie de l’écran")
++            } else if (_lastPin != null) {
+                 builder.setContentTitle(getString(R.string.notification_pin_title))
+                     .setContentText(getString(R.string.notification_pin_text, _lastPin))
+             } else {
+@@ -1144,6 +1213,11 @@
+ 
+     private fun launchMainActivity() {
+         Handler(Looper.getMainLooper()).post {
++            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
++                !runCatching { android.provider.Settings.canDrawOverlays(this) }.getOrDefault(false)) {
++                log("Ouverture automatique limitée. Autoriser l’affichage par-dessus les autres applications.")
++                _updateMediaNotification()
++            }
+             val launchIntent = Intent(this, MainActivity::class.java)
+                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+             try {
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -13,18 +13,18 @@
+     <!-- Tabs -->
+     <string name="tab_overview">Overview</string>
+     <string name="tab_logs">Logs</string>
+-    <string name="tab_settings">Settings</string>
++    <string name="tab_settings">Réglages</string>
+ 
+     <!-- Overview -->
+     <string name="server_stopped">Server stopped</string>
+-    <string name="waiting_for_connection">Waiting for connection...</string>
++    <string name="waiting_for_connection">En attente de connexion…</string>
+     <string name="waiting_for_playback">Press start on the sender...</string>
+     <string name="error_starting_server">Error starting server</string>
+     <string name="connected_count">%d connected</string>
+     <string name="error_label">Error</string>
+     <string name="stopped_label">Stopped</string>
+-    <string name="btn_start">Start</string>
+-    <string name="btn_stop">Stop</string>
++    <string name="btn_start">Démarrer</string>
++    <string name="btn_stop">Arrêter</string>
+     <string name="btn_allow">Allow</string>
+     <string name="btn_open_settings">Open settings</string>
+     <string name="local_network_label">Nearby devices access needed</string>
+@@ -77,33 +77,33 @@
+     <string name="export_logs_chooser_title">Export logs</string>
+ 
+     <!-- Settings sections -->
+-    <string name="section_server">Server</string>
+-    <string name="section_connection">Connection</string>
++    <string name="section_server">Récepteur</string>
++    <string name="section_connection">Connexion</string>
+     <string name="section_display">Display</string>
+     <string name="section_decode">Decode</string>
+     <string name="section_developer">Developer</string>
+ 
+     <!-- Settings: Server -->
+-    <string name="setting_server_name">Server name</string>
++    <string name="setting_server_name">Nom AirPlay</string>
+     <string name="setting_server_port">Server port</string>
+     <string name="setting_auto_start">Start server automatically</string>
+     <string name="setting_auto_start_desc">Start the AirPlay server when the app launches</string>
+-    <string name="setting_boot_auto_start">Start server at boot</string>
+-    <string name="setting_boot_auto_start_desc">Start the AirPlay server when the device starts</string>
+-    <string name="setting_run_in_background">Run in background</string>
+-    <string name="setting_run_in_background_desc">Keep the server running after leaving the app</string>
++    <string name="setting_boot_auto_start">Démarrer au redémarrage de la TV</string>
++    <string name="setting_boot_auto_start_desc">Facultatif. Peut être limité par Android TV.</string>
++    <string name="setting_run_in_background">Rester disponible en arrière-plan</string>
++    <string name="setting_run_in_background_desc">Continuer à recevoir AirPlay depuis les autres applications de la TV.</string>
+ 
+     <!-- Settings: Connection -->
+-    <string name="setting_require_pin">Require PIN (Beta)</string>
+-    <string name="setting_require_pin_desc">Require 4-digit PIN for each new connection</string>
++    <string name="setting_require_pin">Code AirPlay</string>
++    <string name="setting_require_pin_desc">Demander un code pour chaque recopie. Conseillé sur un réseau partagé.</string>
+     <string name="setting_allow_new_conn">Allow new connections</string>
+     <string name="setting_allow_new_conn_desc">Drop current sender when a new one connects</string>
+ 
+     <!-- Settings: Display -->
+     <string name="setting_idle_preview">Idle screen preview</string>
+     <string name="setting_idle_preview_desc">Show video surface while waiting for a connection</string>
+-    <string name="setting_auto_fullscreen">Enter fullscreen automatically</string>
+-    <string name="setting_auto_fullscreen_desc">Enter fullscreen when a sender connects</string>
++    <string name="setting_auto_fullscreen">Plein écran automatique</string>
++    <string name="setting_auto_fullscreen_desc">Afficher la recopie en plein écran.</string>
+     <string name="setting_keep_screen_on">Keep screen on</string>
+     <string name="setting_keep_screen_on_desc">Prevent sleeping while a sender is connected</string>
+     <string name="setting_advertise_video">Advertise AirPlay video support</string>
+@@ -116,9 +116,9 @@
+     <string name="setting_alac_desc">Offer ALAC in the mDNS record; used for music streaming</string>
+     <string name="setting_aac">Advertise AAC codec</string>
+     <string name="setting_aac_desc">Offer AAC-ELD/AAC-LC in the mDNS record; used for screen mirroring audio</string>
+-    <string name="setting_launch_on_connect">Open this application on connect</string>
+-    <string name="setting_launch_on_connect_desc">Show the screen when a sender connects</string>
+-    <string name="setting_launch_on_connect_no_permission">Tap to grant Display over other apps permission</string>
++    <string name="setting_launch_on_connect">Ouvrir à la connexion</string>
++    <string name="setting_launch_on_connect_desc">Afficher la recopie quand le flux démarre.</string>
++    <string name="setting_launch_on_connect_no_permission">Appuie ici et autorise Afficher par-dessus les autres applications.</string>
+     <string name="setting_discovery">Discoverable over</string>
+     <string name="setting_discovery_all_desc">Advertise on all usable interfaces. Uses NsdManager.</string>
+     <string name="setting_discovery_usb_desc">Only advertise over USB tethering to enforce wired connection. Uses custom mDNS responder.</string>
+@@ -141,8 +141,8 @@
+     <!-- Settings: Decode -->
+     <string name="setting_h265">H.265 (HEVC)</string>
+     <string name="setting_h265_desc">Auto only uses H.265 decoders known to work</string>
+-    <string name="setting_enforce_sdr">MediaFormat.KEY_COLOR_TRANSFER</string>
+-    <string name="setting_enforce_sdr_desc">Tag video as limited SDR; disable to allow HDR sources to pass through</string>
++    <string name="setting_enforce_sdr">Forcer le SDR en plage limitée</string>
++    <string name="setting_enforce_sdr_desc">Désactiver pour laisser le décodeur interpréter les couleurs du flux.</string>
+     <string name="setting_sw_alac">Force software ALAC decoder</string>
+     <string name="setting_sw_alac_desc">Always use software ALAC decoder instead of system decoder, may affect latency</string>
+     <string name="setting_sw_aac">Force software AAC decoder</string>
+--- a/app/src/main/kotlin/io/github/jqssun/airplay/ui/SettingsScreen.kt
++++ b/app/src/main/kotlin/io/github/jqssun/airplay/ui/SettingsScreen.kt
+@@ -28,6 +28,7 @@
+ import androidx.lifecycle.LifecycleEventObserver
+ import androidx.lifecycle.compose.LocalLifecycleOwner
+ import io.github.jqssun.airplay.Prefs
++import io.github.jqssun.airplay.service.TvRemote
+ import io.github.jqssun.airplay.R
+ import io.github.jqssun.airplay.appSettingsIntent
+ import io.github.jqssun.airplay.viewmodel.MainViewModel
+@@ -39,6 +40,7 @@
+ fun SettingsScreen(viewModel: MainViewModel) {
+     val serverName by viewModel.pref(Prefs.SERVER_NAME).collectAsState()
+     val h265 by viewModel.pref(Prefs.H265).collectAsState()
++    val color by viewModel.pref(Prefs.COLOR).collectAsState()
+     val enforceSdr by viewModel.pref(Prefs.ENFORCE_SDR).collectAsState()
+     val alacEnabled by viewModel.pref(Prefs.ALAC_ENABLED).collectAsState()
+     val aacEnabled by viewModel.pref(Prefs.AAC_ENABLED).collectAsState()
+@@ -87,6 +89,31 @@
+             .verticalScroll(rememberScrollState())
+             .padding(vertical = 8.dp)
+     ) {
++        SectionHeader("TCL Mirror AirPlay  ·  1.1")
++        val profile = when (resolution to maxFps) {
++            "1280x720" to 30 -> 0
++            "1600x900" to 45 -> 1
++            "1920x1080" to 60 -> 2
++            else -> -1
++        }
++        SettingSegmented(
++            title = "Qualité de la recopie",
++            summary = "La TV peut réduire la cadence. Un changement de profil redémarre la connexion.",
++            value = profile,
++            options = listOf(0 to "720p · 30", 1 to "900p · 45", 2 to "1080p · 60"),
++            onValueChange = { i ->
++                viewModel.set(Prefs.RESOLUTION, listOf("1280x720", "1600x900", "1920x1080")[i])
++                viewModel.set(Prefs.MAX_FPS, listOf(30, 45, 60)[i])
++            }
++        )
++        SettingSegmented(
++            title = "Couleurs",
++            summary = "Naturelles conserve les couleurs reçues. Douces relève légèrement les tons et le contraste.",
++            value = color,
++            options = listOf("natural" to "Naturelles", "soft" to "Douces", "strong" to "Vives"),
++            onValueChange = { viewModel.set(Prefs.COLOR, it) }
++        )
++        RemoteOptions()
+         SectionHeader(stringResource(R.string.section_server))
+ 
+         SettingTextField(
+@@ -196,7 +223,7 @@
+             title = stringResource(R.string.setting_max_fps),
+             description = stringResource(R.string.setting_max_fps_desc),
+             value = maxFps.toString(),
+-            presets = listOf("24" to "24", "30" to "30", "60" to "60", "120" to "120"),
++            presets = listOf("24" to "24", "30" to "30", "45" to "45", "60" to "60", "120" to "120"),
+             placeholder = stringResource(R.string.setting_max_fps_placeholder),
+             keyboardType = KeyboardType.Number,
+             onValueChange = { it.toIntOrNull()?.let { v -> viewModel.set(Prefs.MAX_FPS, v) } }
+@@ -444,15 +471,15 @@
+ }
+ 
+ private fun canAutoLaunch(ctx: Context): Boolean =
+-    Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || Settings.canDrawOverlays(ctx)
++    Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || runCatching { Settings.canDrawOverlays(ctx) }.getOrDefault(false)
+ 
+ // overlay settings screen may not exist on some builds
+ private fun _openOverlaySettings(ctx: Context) {
+     val overlay = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}"))
+     try {
+         ctx.startActivity(overlay.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+-    } catch (_: ActivityNotFoundException) {
+-        ctx.startActivity(ctx.appSettingsIntent().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
++    } catch (_: Exception) {
++        runCatching { ctx.startActivity(ctx.appSettingsIntent().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+     }
+ }
+ 
+@@ -475,6 +502,7 @@
+     val presets = listOf(
+         Prefs.AUTO to stringResource(R.string.chip_auto),
+         "1280x720" to "1280x720",
++        "1600x900" to "1600x900",
+         "1920x1080" to "1920x1080",
+         "3840x2160" to "3840x2160"
+     )
+@@ -736,3 +764,44 @@
+         trailingContent = { Switch(checked = checked, onCheckedChange = null) }
+     )
+ }
++
++@Composable
++private fun RemoteOptions() {
++    val on by TvRemote.enabled.collectAsState()
++    val homeText by TvRemote.home.collectAsState()
++    val androidText by TvRemote.android.collectAsState()
++    val paired by TvRemote.paired.collectAsState()
++    var confirm by remember { mutableStateOf(false) }
++    SectionHeader("Télécommande iPhone  ·  Bêta")
++    SettingSwitch(
++        title = "Activer la télécommande Maison",
++        description = if (on) homeText else "Facultatif. Utilise le bouton Télécommande du centre de contrôle sur un réseau privé.",
++        checked = on,
++        onCheckedChange = { TvRemote.enable(it) }
++    )
++    if (on) {
++        if (paired) {
++            ListItem(
++                headlineContent = { Text("Commandes dans les autres applications") },
++                supportingContent = { Text(androidText) }
++            )
++            if (!androidText.contains("connectées") && !androidText.contains("http://")) {
++                Button(onClick = { TvRemote.link() }, modifier = Modifier.padding(horizontal = 16.dp)) {
++                    Text("Associer Android TV")
++                }
++                Text("Sur ton Wi-Fi privé uniquement. Le formulaire local temporaire utilise HTTP et demande uniquement le code Android TV.",
++                    modifier = Modifier.padding(16.dp),style = MaterialTheme.typography.bodyMedium)
++            }
++        }
++        TextButton(onClick = { confirm = true }, modifier = Modifier.padding(horizontal = 16.dp)) {
++            Text("Oublier les associations")
++        }
++        if (confirm) AlertDialog(
++            onDismissRequest = {confirm=false},
++            title = { Text("Oublier les télécommandes ?") },
++            text = { Text("Retire aussi TCL Mirror de Maison avant de refaire l’association. La recopie AirPlay continue de fonctionner.") },
++            confirmButton = { TextButton(onClick = { TvRemote.erase(); confirm=false }) { Text("Oublier") } },
++            dismissButton = { TextButton(onClick = { confirm=false }) { Text("Annuler") } }
++        )
++    }
++}
