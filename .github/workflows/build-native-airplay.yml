@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -31,7 +31,21 @@ jobs:
           git -C upstream-airplay diff --check
           git -C upstream-airplay diff > tcl-airplay.patch
       - name: Android toolchain
-        run: sdkmanager 'platforms;android-37' 'build-tools;37.0.0' 'ndk;27.0.12077973'
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$manager" ]]; then
+            manager="$(find "$sdk/cmdline-tools" -type f -name sdkmanager | sort -V | tail -1)"
+          fi
+          "$manager" --sdk_root="$sdk" 'platforms;android-37' 'build-tools;37.0.0' 'ndk;27.0.12077973'
+      - name: Snapshot the patched sources before the native build
+        run: |
+          set -euo pipefail
+          mkdir -p sources
+          git -C upstream-airplay ls-files --recurse-submodules -z | tar -czf sources/TCL-Mirror-AirPlay-source.tar.gz -C upstream-airplay --null -T -
+          cp native-airplay/prepare_tcl_airplay.py tcl-airplay.patch sources/
+          git -C upstream-airplay submodule status --recursive > sources/submodules.txt
       - name: Build unsigned release APK
         working-directory: upstream-airplay
         run: |
@@ -45,11 +59,16 @@ jobs:
           cp "$ANDROID_HOME/build-tools/37.0.0/lib/apksigner.jar" output/
           cp tcl-airplay.patch output/
           cp upstream-airplay/LICENSE output/LICENSE-upstream.txt
-          tar --exclude-vcs --exclude=build --exclude=.gradle -czf output/TCL-Mirror-AirPlay-source.tar.gz -C upstream-airplay .
           cd output
-          sha256sum TCL-Mirror-AirPlay-1.0.0-unsigned.apk TCL-Mirror-AirPlay-source.tar.gz > SHA256.txt
+          sha256sum TCL-Mirror-AirPlay-1.0.0-unsigned.apk ../sources/TCL-Mirror-AirPlay-source.tar.gz apksigner.jar > SHA256.txt
       - uses: actions/upload-artifact@v4
         with:
           name: TCL-Mirror-AirPlay-1.0.0-unsigned
           path: output/
           retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TCL-Mirror-AirPlay-1.0.0-source
+          path: sources/
+          retention-days: 7
+          compression-level: 0
