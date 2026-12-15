@@ -130,7 +130,7 @@ public final class HapTv implements Closeable {
         return out;
     }
     private byte[] random(int n){byte[] a=new byte[n];rng.nextBytes(a);return a;}
-    private static void require(boolean ok)throws IOException {if(!ok)throw new IOException("Invalid request");}
+    static void require(boolean ok)throws IOException {if(!ok)throw new IOException("Invalid request");}
     static byte[] b(String s){return s.getBytes(StandardCharsets.UTF_8);}
     static String str(byte[] a){return new String(a,StandardCharsets.UTF_8);}
     static String hex(byte[] a){

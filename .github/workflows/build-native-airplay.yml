@@ -42,6 +42,17 @@ jobs:
           git -C upstream-airplay ls-files --recurse-submodules -z | tar -czf sources/TCL-Mirror-AirPlay-source.tar.gz -C upstream-airplay --null -T -
           cp native-airplay/{prepare_tcl_airplay.py,tcl-110.patch,HapTv.java,TvKeys.java,TvRemote.kt} tcl-airplay.patch sources/
           git -C upstream-airplay submodule status --recursive > sources/submodules.txt
+      - name: Fetch test dependencies separately for desktop verification
+        run: |
+          mkdir -p protocol-test
+          repo=https://maven-central.storage-download.googleapis.com/maven2
+          curl -fsSL --retry 2 -o protocol-test/bcprov-jdk18on-1.83.jar "$repo/org/bouncycastle/bcprov-jdk18on/1.83/bcprov-jdk18on-1.83.jar" || rm -f protocol-test/bcprov-jdk18on-1.83.jar
+          curl -fsSL --retry 2 -o protocol-test/json.jar "$repo/org/json/json/20250517/json-20250517.jar" || rm -f protocol-test/json.jar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TCL-Mirror-AirPlay-1.1.0-protocol
+          path: protocol-test/
+          retention-days: 1
       - name: Build unsigned release APK
         working-directory: upstream-airplay
         run: |
@@ -61,9 +72,6 @@ jobs:
           signer="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner.jar | sort -V | tail -1)"
           cp "$signer" output/apksigner.jar
           cp tcl-airplay.patch output/
-          mkdir -p protocol-test
-          find "$HOME/.gradle/caches/modules-2/files-2.1/org.bouncycastle/bcprov-jdk18on/1.83" -name 'bcprov-jdk18on-1.83.jar' -exec cp {} protocol-test/ \; || true
-          curl -fsSL --retry 2 -o protocol-test/json.jar https://maven-central.storage-download.googleapis.com/maven2/org/json/json/20250517/json-20250517.jar || rm -f protocol-test/json.jar
           cp upstream-airplay/LICENSE output/LICENSE-upstream.txt
           cd output
           sha256sum TCL-Mirror-AirPlay-1.1.0-unsigned.apk ../sources/TCL-Mirror-AirPlay-source.tar.gz apksigner.jar > SHA256.txt
@@ -78,8 +86,3 @@ jobs:
           path: sources/
           retention-days: 7
           compression-level: 0
-      - uses: actions/upload-artifact@v4
-        with:
-          name: TCL-Mirror-AirPlay-1.1.0-protocol
-          path: protocol-test/
-          retention-days: 1
