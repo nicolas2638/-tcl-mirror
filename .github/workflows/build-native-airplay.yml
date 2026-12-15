@@ -46,7 +46,13 @@ jobs:
         working-directory: upstream-airplay
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease --stacktrace --console=plain -Dorg.gradle.jvmargs="-Xmx4096m -Dfile.encoding=UTF-8"
+          if ! ./gradlew assembleRelease --stacktrace --console=plain --info -Dorg.gradle.jvmargs="-Xmx4096m -Dfile.encoding=UTF-8" > "$RUNNER_TEMP/gradle.log" 2>&1; then
+            grep -Ei 'HTTP.*(failed|[45][0-9][0-9])|failed to get|could not (GET|HEAD)|^e: |^error:|CMake Error' "$RUNNER_TEMP/gradle.log" | tail -40 || true
+            grep -A 30 'What went wrong' "$RUNNER_TEMP/gradle.log" | head -40 || true
+            tail -60 "$RUNNER_TEMP/gradle.log"
+            exit 1
+          fi
+          tail -10 "$RUNNER_TEMP/gradle.log"
       - name: Package
         run: |
           set -euo pipefail
