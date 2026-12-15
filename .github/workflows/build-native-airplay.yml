@@ -1,0 +1,55 @@
+name: Build TCL Mirror AirPlay
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['native-airplay/**', '.github/workflows/build-native-airplay.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: jqssun/android-airplay-server
+          ref: a46cca0a6a1274e9e33c0e750f0f1c1eb1d881ea
+          submodules: recursive
+          persist-credentials: false
+          path: upstream-airplay
+      - uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: '21'
+      - name: Apply source changes
+        run: |
+          python3 native-airplay/prepare_tcl_airplay.py upstream-airplay
+          git -C upstream-airplay diff --check
+          git -C upstream-airplay diff > tcl-airplay.patch
+      - name: Android toolchain
+        run: sdkmanager 'platforms;android-37' 'build-tools;37.0.0' 'ndk;27.0.12077973'
+      - name: Build unsigned release APK
+        working-directory: upstream-airplay
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --stacktrace
+      - name: Package
+        run: |
+          set -euo pipefail
+          mkdir -p output
+          cp upstream-airplay/app/build/outputs/apk/release/app-release-unsigned.apk output/TCL-Mirror-AirPlay-1.0.0-unsigned.apk
+          cp "$ANDROID_HOME/build-tools/37.0.0/lib/apksigner.jar" output/
+          cp tcl-airplay.patch output/
+          cp upstream-airplay/LICENSE output/LICENSE-upstream.txt
+          tar --exclude-vcs --exclude=build --exclude=.gradle -czf output/TCL-Mirror-AirPlay-source.tar.gz -C upstream-airplay .
+          cd output
+          sha256sum TCL-Mirror-AirPlay-1.0.0-unsigned.apk TCL-Mirror-AirPlay-source.tar.gz > SHA256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TCL-Mirror-AirPlay-1.0.0-unsigned
+          path: output/
+          retention-days: 7

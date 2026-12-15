@@ -1,0 +1,1 @@
+TCL Mirror AirPlay 1.0.0 — separate Android receiver based on GPLv3 upstream https://github.com/jqssun/android-airplay-server at a46cca0a6a1274e9e33c0e750f0f1c1eb1d881ea. Source archive and patch accompany unsigned APK. Default H.264 720p30; native AirPlay compatibility and stability require physical testing. No iPhone app required. Existing TCL Mirror untouched.
