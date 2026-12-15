@@ -13,7 +13,8 @@ struct TCLRootView: View {
         .tint(.green)
         .onChange(of: scenePhase) { _, phase in
             // Only stop the remote socket; CaptureController owns its independent stream.
-            if phase == .background { remote.disconnect() }
+            if phase == .background { capture.setBackground(true);remote.disconnect() }
+            else if phase == .active { capture.setBackground(false) }
         }
     }
 }

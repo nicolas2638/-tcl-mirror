@@ -65,6 +65,15 @@ jobs:
           app="$RUNNER_TEMP/tcl-derived-data/Build/Products/Release-iphoneos/TCLMirror.app"
           test -f "$app/TCLMirror"
           xcrun lipo -verify_arch arm64 "$app/TCLMirror"
+          python3 - "$app/Info.plist" <<'PY'
+          import plistlib, sys
+          with open(sys.argv[1], 'rb') as f:
+              info = plistlib.load(f)
+          assert "screen-capture" in info.get("UIBackgroundModes", []), "Missing background capture mode in final app"
+          assert info.get("CFBundleShortVersionString") == "0.3.1"
+          assert info.get("CFBundleVersion") == "4"
+          print("Verified packaged background capture mode and version.")
+          PY
           mkdir -p "$RUNNER_TEMP/package/Payload" "$GITHUB_WORKSPACE/output"
           ditto "$app" "$RUNNER_TEMP/package/Payload/TCLMirror.app"
           python3 - <<'PY'
@@ -96,7 +105,7 @@ jobs:
           name: TCL-Mirror-unsigned-IPA
           path: output/
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
       - name: Save compiler log
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -104,4 +113,4 @@ jobs:
           name: xcode-build-log
           path: ${{ runner.temp }}/xcodebuild.log
           if-no-files-found: ignore
-          retention-days: 1
+          retention-days: 7

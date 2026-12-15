@@ -60,13 +60,18 @@ struct MirrorView:View {
                 }.disabled(capture.busy)
                 Section {
                     if capture.busy {Button("Arrêter",role:.destructive){capture.stop()}}
-                    else {Button("Associer et partager l’écran"){
+                    else {Button("Associer et partager l’écran entier"){
                         guard let p=UInt16(port),p>0,!host.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{capture.status="Vérifie l’adresse et le port affichés sur la TV.";return}
                         capture.begin(endpoint:.hostPort(host:NWEndpoint.Host(host.trimmingCharacters(in:.whitespacesAndNewlines)),port:NWEndpoint.Port(rawValue:p)!),code:code,longEdge:profile==0 ? 1280 : (profile==2 ? 3840 : 1920),fps:fps,audio:sound)
                     }.tint(.green)}
                     Text(capture.status).accessibilityLabel("État : "+capture.status)
+                    if !capture.lastDiagnostic.isEmpty {
+                        DisclosureGroup("Diagnostic de la dernière session"){
+                            Text(capture.lastDiagnostic).font(.footnote).textSelection(.enabled)
+                        }
+                    }
                 }
-                Section("TCL Mirror 0.3") {Text("Ouvre le récepteur TCL Mirror sur la télévision. Les deux appareils doivent partager le réseau local. La qualité et la latence dépendent de la TV et du Wi-Fi.").font(.footnote)}
+                Section("TCL Mirror 0.3.1") {Text("Ouvre le récepteur TCL Mirror sur la télévision. Autorise l’écran entier et attends la première image. Retourne ensuite à l’accueil sans forcer la fermeture de TCL Mirror. Les deux appareils doivent partager le réseau local.").font(.footnote)}
             }.navigationTitle("TCL Mirror")
             .onReceive(discovery.$televisions) { televisions in
                 // A receiver chooses a new port when restarted. Refresh it from Bonjour

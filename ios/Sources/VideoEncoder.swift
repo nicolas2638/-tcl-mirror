@@ -6,6 +6,13 @@ final class VideoEncoder {
     private var session:VTCompressionSession?
     private var width=0,height=0
     private var sentConfig=false
+    // A temporary VideoToolbox failure during an app transition need not end
+    // the authenticated TV session. Retry on the sample queue, not the callback.
+    private let failureLock=NSLock()
+    private var callbackFailure:OSStatus?
+    private var retryStarted:TimeInterval?
+    private var retryAfter:TimeInterval=0
+    private var terminalFailure=false
     private let fps:Int,bitrate:Int
     private let highProfile:Bool
     private let send:(UInt8,UInt64,Data)->Void
@@ -15,6 +22,15 @@ final class VideoEncoder {
         self.fps=fps;self.bitrate=bitrate;self.highProfile=highProfile;self.send=send;self.format=format;self.fail=fail
     }
     func encode(_ sample:CMSampleBuffer){
+        guard !terminalFailure else{return}
+        failureLock.lock()
+        let deferredFailure=callbackFailure;callbackFailure=nil
+        failureLock.unlock()
+        if let status=deferredFailure{
+            if !recover(status){encodingError("Échec de l’encodage vidéo",status:status)}
+            return
+        }
+        guard ProcessInfo.processInfo.systemUptime>=retryAfter else{return}
         guard let pixel=CMSampleBufferGetImageBuffer(sample)else{return}
         let w=CVPixelBufferGetWidth(pixel),h=CVPixelBufferGetHeight(pixel)
         guard w>=16,h>=16,w<=3840,h<=(highProfile ? 2160:1920),w*h<=3840*2160 else{
@@ -28,21 +44,55 @@ final class VideoEncoder {
             let specification:CFDictionary?=highProfile ? [kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder:true] as CFDictionary:nil
             let status=VTCompressionSessionCreate(allocator:kCFAllocatorDefault,width:Int32(w),height:Int32(h),codecType:kCMVideoCodecType_H264,encoderSpecification:specification,imageBufferAttributes:nil,compressedDataAllocator:nil,outputCallback:{ref,_,status,flags,sample in
                 guard let ref=ref else{return};let encoder=Unmanaged<VideoEncoder>.fromOpaque(ref).takeUnretainedValue()
-                guard status==noErr else{encoder.encodingError("Échec de l’encodage vidéo",status:status);return}
+                guard status==noErr else{
+                    // Callback can arrive on another thread. Never invalidate
+                    // the VT session from within its own callback.
+                    encoder.failureLock.lock()
+                    encoder.callbackFailure=status
+                    encoder.failureLock.unlock()
+                    return
+                }
                 if flags.contains(.frameDropped){return}
                 guard let sample=sample else{encoder.encodingError("L’encodeur n’a pas fourni d’image");return};encoder.output(sample)
             },refcon:Unmanaged.passUnretained(self).toOpaque(),compressionSessionOut:&created)
-            guard status==noErr,let created=created else{encodingError("Encodeur H.264 indisponible pour cette définition",status:status);return};session=created
+            guard status==noErr,let created=created else{
+                if !recover(status){encodingError("Encodeur H.264 indisponible pour cette définition",status:status)}
+                return
+            };session=created
             let profile=highProfile ? kVTProfileLevel_H264_High_AutoLevel:kVTProfileLevel_H264_Baseline_AutoLevel
             let properties:[CFString:Any]=[kVTCompressionPropertyKey_RealTime:true,kVTCompressionPropertyKey_AllowFrameReordering:false,kVTCompressionPropertyKey_ProfileLevel:profile,kVTCompressionPropertyKey_AverageBitRate:bitrate,kVTCompressionPropertyKey_ExpectedFrameRate:fps,kVTCompressionPropertyKey_MaxKeyFrameInterval:fps,kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration:1]
             let propertyStatus=VTSessionSetProperties(created,propertyDictionary:properties as CFDictionary)
             guard propertyStatus==noErr else{encodingError("Réglages H.264 refusés",status:propertyStatus);close();return}
             let prepareStatus=VTCompressionSessionPrepareToEncodeFrames(created)
-            guard prepareStatus==noErr else{encodingError("Préparation de l’encodeur impossible",status:prepareStatus);close();return}
+            guard prepareStatus==noErr else{
+                if !recover(prepareStatus){encodingError("Préparation de l’encodeur impossible",status:prepareStatus);close()}
+                return
+            }
         }
         guard let session=session else{return}
         let status=VTCompressionSessionEncodeFrame(session,imageBuffer:pixel,presentationTimeStamp:CMSampleBufferGetPresentationTimeStamp(sample),duration:CMTime(value:1,timescale:Int32(fps)),frameProperties:nil,sourceFrameRefcon:nil,infoFlagsOut:nil)
-        if status != noErr{encodingError("L’encodeur ne peut pas traiter cette image",status:status)}
+        if status != noErr{
+            if !recover(status){encodingError("L’encodeur ne peut pas traiter cette image",status:status)}
+        }else{
+            // A successful submission is progress; allow a new bounded recovery
+            // after the encoder has had time to operate normally.
+            if let started=retryStarted,ProcessInfo.processInfo.systemUptime-started>8{
+                retryStarted=nil
+            }
+        }
+    }
+    private func recover(_ status:OSStatus)->Bool{
+        guard status==kVTInvalidSessionErr || status==kVTVideoEncoderNotAvailableNowErr else{return false}
+        let now=ProcessInfo.processInfo.systemUptime
+        let started=retryStarted ?? now
+        retryStarted=started
+        guard now-started<5 else{terminalFailure=true;return false}
+        close()
+        // Discard errors from callbacks drained by closing the old encoder.
+        failureLock.lock();callbackFailure=nil;failureLock.unlock()
+        sentConfig=false
+        retryAfter=now+0.35
+        return true
     }
     private func encodingError(_ reason:String,status:OSStatus?=nil){
         let detail=status.map{" · code \($0)"} ?? ""

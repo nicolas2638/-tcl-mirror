@@ -108,11 +108,11 @@
 				<key>CODE_SIGN_STYLE</key>
 				<string>Automatic</string>
 				<key>CURRENT_PROJECT_VERSION</key>
-				<string>3</string>
+				<string>4</string>
 				<key>INFOPLIST_FILE</key>
 				<string>Info.plist</string>
 				<key>MARKETING_VERSION</key>
-				<string>0.3.0</string>
+				<string>0.3.1</string>
 				<key>PRODUCT_BUNDLE_IDENTIFIER</key>
 				<string>local.tclmirror.sender</string>
 				<key>PRODUCT_NAME</key>
@@ -136,11 +136,11 @@
 				<key>CODE_SIGN_STYLE</key>
 				<string>Automatic</string>
 				<key>CURRENT_PROJECT_VERSION</key>
-				<string>3</string>
+				<string>4</string>
 				<key>INFOPLIST_FILE</key>
 				<string>Info.plist</string>
 				<key>MARKETING_VERSION</key>
-				<string>0.3.0</string>
+				<string>0.3.1</string>
 				<key>PRODUCT_BUNDLE_IDENTIFIER</key>
 				<string>local.tclmirror.sender</string>
 				<key>PRODUCT_NAME</key>
