@@ -30,15 +30,11 @@ jobs:
           python3 native-airplay/prepare_tcl_airplay.py upstream-airplay
           git -C upstream-airplay diff --check
           git -C upstream-airplay diff > tcl-airplay.patch
-      - name: Android toolchain
+      - name: Check preinstalled Android SDK
         run: |
-          set -euo pipefail
-          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
-          if [[ ! -x "$manager" ]]; then
-            manager="$(find "$sdk/cmdline-tools" -type f -name sdkmanager | sort -V | tail -1)"
-          fi
-          "$manager" --sdk_root="$sdk" 'platforms;android-37' 'build-tools;37.0.0' 'ndk;27.0.12077973'
+          echo "SDK at $ANDROID_HOME"
+          ls "$ANDROID_HOME/platforms" "$ANDROID_HOME/build-tools"
+          # The Android Gradle plugin resolves its platform and NDK from app/build.gradle.kts.
       - name: Snapshot the patched sources before the native build
         run: |
           set -euo pipefail
@@ -50,13 +46,14 @@ jobs:
         working-directory: upstream-airplay
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease --stacktrace
+          ./gradlew assembleRelease --stacktrace --console=plain -Dorg.gradle.jvmargs="-Xmx4096m -Dfile.encoding=UTF-8"
       - name: Package
         run: |
           set -euo pipefail
           mkdir -p output
           cp upstream-airplay/app/build/outputs/apk/release/app-release-unsigned.apk output/TCL-Mirror-AirPlay-1.0.0-unsigned.apk
-          cp "$ANDROID_HOME/build-tools/37.0.0/lib/apksigner.jar" output/
+          signer="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner.jar | sort -V | tail -1)"
+          cp "$signer" output/apksigner.jar
           cp tcl-airplay.patch output/
           cp upstream-airplay/LICENSE output/LICENSE-upstream.txt
           cd output
