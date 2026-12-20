@@ -86,8 +86,9 @@ final class Tele: NSObject, ObservableObject, GCKRequestDelegate {
         }
     }
     nonisolated func request(_ request: GCKRequest, didFailWithError error: GCKError) {
+        let token = ObjectIdentifier(request)
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.request === request else { return }
+            guard let self, let active = self.request, ObjectIdentifier(active) == token else { return }
             self.fail()
         }
     }

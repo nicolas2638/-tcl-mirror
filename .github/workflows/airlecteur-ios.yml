@@ -46,8 +46,9 @@ jobs:
           app=Payload/AirLecteur.app
           mkdir Payload
           ditto "$RUNNER_TEMP/BuildIOS/Build/Products/Release-iphoneos/AirLecteur.app" "$app"
-          xcrun lipo -verify_arch arm64 "$app/AirLecteur"
-          xcrun lipo -verify_arch arm64 "$app/Frameworks/GoogleCast.framework/GoogleCast"
+          find "$app" -maxdepth 3 -type d
+          xcrun lipo "$app/AirLecteur" -verify_arch arm64
+          xcrun lipo "$app/Frameworks/GoogleCast.framework/GoogleCast" -verify_arch arm64
           plutil -p "$app/Info.plist"
           otool -L "$app/AirLecteur"
           test -f "$app/Assets.car"
