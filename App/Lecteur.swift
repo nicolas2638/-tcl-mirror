@@ -200,10 +200,10 @@ struct FilmScreen: UIViewControllerRepresentable {
         weak var owner: Lecteur?
         init(_ value: Lecteur) { owner = value }
         func playerViewControllerDidStartPictureInPicture(_ playerViewController: AVPlayerViewController) {
-            owner?.pip = true
+            Task { @MainActor [weak self] in self?.owner?.pip = true }
         }
         func playerViewControllerDidStopPictureInPicture(_ playerViewController: AVPlayerViewController) {
-            owner?.pip = false
+            Task { @MainActor [weak self] in self?.owner?.pip = false }
         }
         func playerViewController(_ playerViewController: AVPlayerViewController,
              restoreUserInterfaceForPictureInPictureStopWithCompletionHandler handler: @escaping (Bool) -> Void) {

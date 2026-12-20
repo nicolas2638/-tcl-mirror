@@ -19,6 +19,13 @@ struct AirLecteurApp: App {
                 .preferredColorScheme(.dark)
                 .tint(.mintAir)
                 .onAppear { cinema.browser = browser }
+                #if targetEnvironment(simulator)
+                .task {
+                    if CommandLine.arguments.contains("--verify-local") {
+                        await verifyLocal(browser, cinema)
+                    }
+                }
+                #endif
         }
     }
 }
@@ -110,6 +117,7 @@ struct Ecran: View {
         .background(Color.inkAir.ignoresSafeArea())
         .sheet(isPresented:Binding(get:{ browser.panel != nil },set:{ if !$0 { browser.panel = nil } })) {
             Panneau().presentationBackground(Color.inkAir)
+                .interactiveDismissDisabled(cinema.pip)
                 .presentationDragIndicator(.visible)
                 .presentationDetents([.large])
         }
@@ -294,3 +302,47 @@ struct Mini: View {
         }.padding(.leading,16).padding(.trailing,6).padding(.vertical,6).background(Color.cardAir)
     }
 }
+
+#if targetEnvironment(simulator)
+@MainActor
+private func verifyLocal(_ browser: Browser, _ cinema: Lecteur) async {
+    let output = FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0].appendingPathComponent("smoke.txt")
+    func log(_ text:String) { try? text.write(to:output,atomically:true,encoding:.utf8) }
+    func waitFor(_ test: () -> Bool) async -> Bool {
+        for _ in 0..<90 {
+            if test() { return true }
+            try? await Task.sleep(nanoseconds:200_000_000)
+        }
+        return false
+    }
+    log("START")
+    guard let demo = Bundle.main.url(forResource:"Signal",withExtension:"mp4") else { log("FAIL resource"); return }
+    cinema.start(Film(url:demo,name:"Test"))
+    browser.panel = .player
+    guard await waitFor({ cinema.player.currentTime().seconds > 0.6 }) else {
+        log("FAIL local video " + (cinema.error ?? "timeout"))
+        return
+    }
+    browser.panel = nil
+    let pos = cinema.player.currentTime().seconds
+    guard await waitFor({ cinema.player.currentTime().seconds > pos + 1.5 }) else { log("FAIL mini player"); return }
+    cinema.stop()
+    log("LOCAL OK")
+    guard let first = browser.fixturePage() else { log("FAIL first tab"); return }
+    first.web.loadHTMLString("<html><body>Test</body></html>",baseURL:nil)
+    guard await waitFor({ first.web.url != nil && !first.web.isLoading }) else { log("FAIL first page"); return }
+    browser.allowNextWindow()
+    _ = try? await first.web.evaluateJavaScript("window.open('about:blank','_blank'); true")
+    guard await waitFor({browser.tabs.count == 2 && browser.current?.web.isLoading == false}),
+          let second = browser.current, second !== first else { log("FAIL window.open"); return }
+    log("TABS OK")
+    second.web.loadHTMLString("""
+        <html><body><iframe srcdoc="<video preload='none' src='https://example.invalid/video.mp4'></video>"></iframe></body></html>
+        """,baseURL:nil)
+    guard await waitFor({ browser.films.first?.url?.host == "example.invalid" }) else { log("FAIL frame"); return }
+    browser.close(second)
+    guard browser.current === first && browser.films.isEmpty else { log("FAIL close"); return }
+    browser.erase()
+    log("PASS local AVPlayer, minimized playback, window.open, iframe, close")
+}
+#endif

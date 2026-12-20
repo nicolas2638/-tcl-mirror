@@ -77,7 +77,7 @@ final class Tele: NSObject, ObservableObject, GCKRequestDelegate {
             expiry = nil
             playing = state == .playing
             message = nil
-            proposed = nil
+            if proposed?.id == f.id { proposed = nil }
         } else if busy, let deadline = expiry, Date() > deadline {
             fail()
         } else if !busy && (status?.playerState == .idle || !same) {
@@ -85,8 +85,11 @@ final class Tele: NSObject, ObservableObject, GCKRequestDelegate {
             playing = false
         }
     }
-    func request(_ request: GCKRequest, didFailWithError error: GCKError) {
-        if self.request === request { fail() }
+    nonisolated func request(_ request: GCKRequest, didFailWithError error: GCKError) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.request === request else { return }
+            self.fail()
+        }
     }
     private func fail() {
         proposed = current

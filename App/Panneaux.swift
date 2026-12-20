@@ -24,7 +24,7 @@ struct Panneau: View {
             HStack {
                 Text(title).font(.system(size:25,weight:.bold,design:.rounded))
                 Spacer()
-                Key("xmark.circle.fill","Fermer") { browser.panel = nil }
+                Key("xmark.circle.fill","Fermer") { browser.panel = nil }.disabled(cinema.pip)
             }.padding(.horizontal,18).padding(.top,18).padding(.bottom,5)
             ScrollView {
                 VStack(alignment:.leading,spacing:18) {
@@ -51,6 +51,14 @@ struct Panneau: View {
             browser.select(nil)
             browser.panel = .address
         }
+        if browser.current != nil {
+            FullAction(title:"Autoriser une fenêtre pendant 30 s",icon:"macwindow.badge.plus") {
+                browser.allowNextWindow()
+                browser.panel = nil
+            }
+            Text("Si le site bloque à l’ouverture du film, utilise cette option puis relance-le. Le site peut aussi ouvrir une publicité.")
+                .font(.footnote).foregroundStyle(Color.softAir)
+        }
         ForEach(browser.tabs) { tab in
             HStack {
                 Button {
@@ -76,7 +84,7 @@ struct Panneau: View {
     @ViewBuilder var help: some View {
         InfoBox("airplayvideo","AirPlay vidéo","Lance le film puis touche Diffuser. Choisis Ouvrir dans le lecteur et touche l’icône AirPlay à droite. Après confirmation sur la TV, tu peux réduire le lecteur ou quitter l’app sans la fermer de force.")
         InfoBox("tv","TV autonome","Avec Google Cast, la TV reçoit le lien du film et le lit directement. Elle doit avoir Internet pour une vidéo en ligne. Un lien privé, temporaire ou protégé peut échouer. Aucun cookie de navigation n’est envoyé.")
-        InfoBox("square.on.square","Plusieurs onglets","Les liens vers un lecteur peuvent ouvrir un autre onglet. Le carré numéroté permet de revenir au précédent. Quand le lecteur natif est actif, arrête-le pour relancer les vidéos dans les pages.")
+        InfoBox("square.on.square","Plusieurs onglets","Les liens vers un lecteur peuvent ouvrir un autre onglet. Le carré numéroté permet de revenir au précédent ou d’autoriser une fenêtre automatique pendant 30 secondes. Quand le lecteur natif est actif, arrête-le pour relancer les vidéos dans les pages.")
         InfoBox("wifi","Réseau et lecture","Connecte les appareils au même réseau. Si le test local fonctionne seul, vérifie la connexion de la TV et le format du film. Un autre média sur l’iPhone peut interrompre AirPlay.")
         InfoBox("lock","Confidentialité","La session web est temporaire. Une recherche est envoyée à DuckDuckGo. Un lien vidéo peut contenir un accès privé. Envoie-le uniquement à une TV de confiance. La découverte Google Cast demande l’accès au réseau local.")
         Text("AirLecteur 1.0   ·   iPhone").font(.caption).foregroundStyle(Color.softAir)

@@ -46,6 +46,27 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
     private let bridge = Bridge()
     private let limit = 12
     private var lastPopup = Date.distantPast
+    private var temporaryPermission: UUID?
+    private weak var enabledTab: Onglet?
+    func allowNextWindow() {
+        guard let tab = current else { return }
+        clearPermission()
+        let key = UUID()
+        temporaryPermission = key
+        enabledTab = tab
+        tab.web.configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
+        note = "Une fenêtre automatique autorisée pendant 30 s. Relance le film."
+        DispatchQueue.main.asyncAfter(deadline:.now()+30) { [weak self] in
+            guard let self, self.temporaryPermission == key else { return }
+            self.clearPermission()
+        }
+    }
+    private func clearPermission() {
+        enabledTab?.web.configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+        temporaryPermission = nil
+        enabledTab = nil
+        if note?.hasPrefix("Une fenêtre automatique") == true { note = nil }
+    }
     private lazy var observerCode: String = {
         guard let file = Bundle.main.url(forResource: "Media", withExtension: "js"),
               let source = try? String(contentsOf: file, encoding: .utf8) else { return "" }
@@ -105,11 +126,15 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
         t.web.load(URLRequest(url: url))
     }
     func select(_ t: Onglet?) {
-        if current?.id != t?.id { current?.web.pauseAllMediaPlayback(completionHandler: nil) }
+        if current?.id != t?.id {
+            clearPermission()
+            current?.web.pauseAllMediaPlayback(completionHandler: nil)
+        }
         selected = t?.id
         blockedURL = nil
     }
     func close(_ tab: Onglet) {
+        if enabledTab === tab { clearPermission() }
         let was = selected == tab.id
         tab.web.pauseAllMediaPlayback(completionHandler: nil)
         tab.web.stopLoading()
@@ -164,6 +189,8 @@ final class Browser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
             return nil
         }
         lastPopup = Date()
+        clearPermission()
+        configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         // Conserver la configuration fournie par WebKit pour les pages ouvertes par window.open.
         return create(configuration)?.web
     }
@@ -224,3 +251,9 @@ struct WebPage: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView { web }
     func updateUIView(_ uiView: WKWebView, context: Context) {}
 }
+
+#if targetEnvironment(simulator)
+extension Browser {
+    func fixturePage() -> Onglet? { create(configuration()) }
+}
+#endif

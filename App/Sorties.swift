@@ -38,7 +38,7 @@ struct PlayerPanel: View {
                 }
                 Text("Une fois la vidéo sur la TV, tu peux changer d’app. Lancer un autre média sur l’iPhone peut interrompre AirPlay.")
                     .font(.subheadline).foregroundStyle(Color.softAir)
-                FullAction(title:"Réduire le lecteur",icon:"chevron.down") { browser.panel = nil }
+                FullAction(title:"Réduire le lecteur",icon:"chevron.down") { browser.panel = nil }.disabled(cinema.pip)
             }
             if !f.local {
                 FullAction(title:"TV autonome · Google Cast",icon:"tv") {

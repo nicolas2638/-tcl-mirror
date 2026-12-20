@@ -13,7 +13,7 @@ struct Film: Identifiable, Equatable {
     var transferable: Bool { !restricted && url != nil }
     var kind: String {
         if restricted { return "Lecteur du site uniquement" }
-        guard let url else { return "Flux intégré" }
+        guard url != nil else { return "Flux intégré" }
         if local { return "Fichier de l’iPhone" }
         if type.lowercased().contains("mpegurl") { return "HLS" }
         if type == "video/mp4" { return "MP4" }
