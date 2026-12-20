@@ -67,21 +67,51 @@ jobs:
           compression-level: 0
           if-no-files-found: error
           retention-days: 7
-      - name: Tester sur simulateur iPhone
+  simulator:
+    runs-on: macos-15
+    timeout-minutes: 14
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Préparer un iPhone 16 Pro sur iOS 18.5
+        timeout-minutes: 3
         run: |
           set -euo pipefail
+          xcodebuild -version
+          xcrun simctl list devices available
           id="$(xcrun simctl list -j devices available | python3 -c 'import json,sys; devices=[d for k,v in json.load(sys.stdin)["devices"].items() if "iOS-" in k for d in v if d["name"].startswith("iPhone")]; print(next((d for d in devices if d["name"]=="iPhone 16 Pro"), devices[0])["udid"])')"
+          echo "id=$id" >> "$GITHUB_ENV"
           echo "Simulator $id"
-          xcrun simctl boot "$id" || xcrun simctl bootstatus "$id" -b
+          xcrun simctl boot "$id"
+      - name: Compiler pour le simulateur
+        timeout-minutes: 6
+        run: |
+          set -euo pipefail
+          command -v xcodegen || brew install xcodegen
+          xcrun swift Tools/Icon.swift
+          xcodegen generate
           log="$RUNNER_TEMP/simulator.log"
-          if ! xcodebuild -project AirLecteur.xcodeproj -scheme AirLecteur -configuration Debug -destination "platform=iOS Simulator,id=$id" -derivedDataPath "$RUNNER_TEMP/BuildIOS" -sdk iphonesimulator ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO build > "$log" 2>&1
+          if ! xcodebuild -project AirLecteur.xcodeproj -scheme AirLecteur -configuration Debug -destination "generic/platform=iOS Simulator" ARCHS=arm64 -derivedDataPath "$RUNNER_TEMP/BuildIOS" -sdk iphonesimulator ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build > "$log" 2>&1
           then
             grep -Ei 'error:|warning:|could not|failed to|unsupported' "$log" | head -60 || true
             tail -8 "$log"
             exit 1
           fi
+      - name: Démarrer et installer l’app
+        timeout-minutes: 4
+        run: |
+          set -euo pipefail
           xcrun simctl bootstatus "$id" -b
           xcrun simctl install "$id" "$RUNNER_TEMP/BuildIOS/Build/Products/Debug-iphonesimulator/AirLecteur.app"
+      - name: Tester la lecture, les onglets et la vidéo intégrée
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
           xcrun simctl launch "$id" app.airlecteur.ios --verify-local
           result="$(xcrun simctl get_app_container "$id" app.airlecteur.ios data)/Documents/smoke.txt"
           for i in {1..120}; do
@@ -92,5 +122,5 @@ jobs:
             sleep 1
           done
           cat "$result" || true
-          xcrun simctl spawn "$id" log show --last 2m --predicate 'process == "AirLecteur"' | tail -40 || true
+          ls -l "$HOME/Library/Logs/DiagnosticReports/" | grep -i AirLecteur || true
           exit 1
