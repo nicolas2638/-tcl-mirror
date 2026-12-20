@@ -1,0 +1,68 @@
+name: AirLecteur iPhone
+on:
+  push:
+    branches:
+      - airlecteur-ios
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 20
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Tester les sources et les vidéos intégrées
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          node Tests/probe.js
+          xcrun swiftc App/Source.swift Tests/main.swift -o "$RUNNER_TEMP/rules"
+          "$RUNNER_TEMP/rules"
+      - name: Générer le projet Xcode
+        run: |
+          set -euo pipefail
+          command -v xcodegen || brew install xcodegen
+          xcrun swift Tools/Icon.swift
+          xcodegen generate
+      - name: Compiler pour iPhone
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/build.log"
+          if ! xcodebuild -project AirLecteur.xcodeproj -scheme AirLecteur -configuration Release -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/BuildIOS" -sdk iphoneos CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build > "$log" 2>&1
+          then
+            grep -Ei 'error:|warning:|could not|failed to|unsupported' "$log" | head -100 || true
+            tail -25 "$log"
+            exit 1
+          fi
+          grep -E 'warning:|BUILD SUCCEEDED' "$log" | head -50 || true
+      - name: Vérifier et emballer l’IPA
+        run: |
+          set -euo pipefail
+          app=Payload/AirLecteur.app
+          mkdir Payload
+          ditto "$RUNNER_TEMP/BuildIOS/Build/Products/Release-iphoneos/AirLecteur.app" "$app"
+          xcrun lipo -verify_arch arm64 "$app/AirLecteur"
+          xcrun lipo -verify_arch arm64 "$app/Frameworks/GoogleCast.framework/GoogleCast"
+          plutil -p "$app/Info.plist"
+          otool -L "$app/AirLecteur"
+          test -f "$app/Assets.car"
+          cmp App/Media.js "$app/Media.js"
+          cmp App/Signal.mp4 "$app/Signal.mp4"
+          test ! -f "$app/embedded.mobileprovision"
+          if codesign -dv "$app" 2>/dev/null; then exit 1; fi
+          output=AirLecteur-1.0.0-unsigned.ipa
+          zip -qry "$output" Payload
+          unzip -tq "$output"
+          shasum -a 256 "$output"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AirLecteur-iPhone
+          path: AirLecteur-1.0.0-unsigned.ipa
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
