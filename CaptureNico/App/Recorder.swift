@@ -115,6 +115,10 @@ final class Recorder: NSObject, ObservableObject, SCStreamDelegate,
 
     private func start(_ filter: SCContentFilter) {
         phase = .starting
+        guard !filter.isMicrophoneEnabled && !filter.isCameraEnabled else {
+            reset("La caméra et le micro doivent rester coupés. Relance la demande.")
+            return
+        }
         let rect = filter.contentRect
         guard let (width, height) = CaptureRules.dimensions(width: Double(rect.width), height: Double(rect.height),
                       scale: Double(filter.pointPixelScale), compact: compact) else {
@@ -136,7 +140,6 @@ final class Recorder: NSObject, ObservableObject, SCStreamDelegate,
             config.width = width
             config.height = height
             config.capturesAudio = sound
-            config.captureMicrophone = false
             let capture = SCStream(filter: filter, configuration: config, delegate: self)
             let recording = SCRecordingOutputConfiguration()
             recording.outputURL = file
@@ -165,8 +168,9 @@ final class Recorder: NSObject, ObservableObject, SCStreamDelegate,
             self.startedAt = Date()
             self.phase = .recording
             if self.limit > 0 {
-                let scheduled = DispatchWorkItem { [weak self, weak recordingOutput] in
-                    guard let self, let recordingOutput, self.output === recordingOutput else { return }
+                let writerID = ObjectIdentifier(recordingOutput)
+                let scheduled = DispatchWorkItem { [weak self] in
+                    guard let self, let active = self.output, ObjectIdentifier(active) == writerID else { return }
                     self.stop()
                 }
                 self.deadline = scheduled

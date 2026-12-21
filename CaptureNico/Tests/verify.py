@@ -24,5 +24,7 @@ assert '49383' in ps and '49383' in Path("App/Logic.swift").read_text()
 assert 'startCapture' not in Path("App/Remote.swift").read_text()
 all_swift=''.join(p.read_text() for p in Path("App").glob("*.swift"))
 assert 'URLSession' not in all_swift and 'connection.send(' not in all_swift
-assert all_swift.count('startCapture {')==1 and all_swift.count('captureMicrophone = false')==1
+assert all_swift.count('startCapture {')==1 and 'captureMicrophone' not in all_swift
+assert 'showsMicrophoneControl = false' in all_swift and '!filter.isMicrophoneEnabled' in all_swift
+assert 'showsCameraControl = false' in all_swift and '!filter.isCameraEnabled' in all_swift
 print("OK - projet, ressources, autorisations, format de demande et compatibilite du message")

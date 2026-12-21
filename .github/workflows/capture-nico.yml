@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 14
     steps:
       - name: Lire les sources
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
       - name: Tests et compilation arm64
@@ -59,7 +59,7 @@ jobs:
           unzip -tq CaptureNico-1.0.0-unsigned.ipa
           shasum -a 256 CaptureNico-1.0.0-unsigned.ipa | tee SHA256.txt
       - name: IPA sans signature
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: CaptureNico-1.0.0
           path: out/
