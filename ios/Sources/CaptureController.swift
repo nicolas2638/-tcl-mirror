@@ -156,6 +156,12 @@ final class CaptureController:NSObject,ObservableObject,SCContentSharingPickerOb
                 try await stream.startCapture();guard self.generation==token else{try? await stream.stopCapture();return}
                 self.didStartCapture=true
                 if self.videoDescription==nil{self.status=(self.fallbackDescription.map{$0+" "} ?? "")+"Partage autorisé · attente de la première image…"}
+                DispatchQueue.main.asyncAfter(deadline:.now()+12){[weak self] in
+                    guard let self=self,self.generation==token,self.busy,self.didStartCapture,self.videoDescription==nil else{return}
+                    // A silent capture may be protected content or a system
+                    // transition; don't falsely report a disconnect or stop it.
+                    self.status="Le partage est autorisé, mais aucune image n’est encore encodée. Affiche l’accueil de l’iPhone et vérifie que le récepteur est ouvert."
+                }
             }
             catch{if self.generation==token{self.stop(message:"Démarrage de la recopie impossible : "+self.describe(error)+(highProfile ? " Essaie 1080p à 30 images/s.":""),origin:"Démarrage capture")}}
         }
@@ -211,8 +217,13 @@ private final class CapturePipeline:NSObject,SCStreamOutput {
         if type == .screen {
             let pts=CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sample))
             guard pts.isFinite,pts>=0 else{return}
-            if pts<lastVideo{lastVideo = -Double.infinity}
-            guard pts-lastVideo>=0.95/Double(fps)else{return}
+            if pts<lastVideo{
+                // ScreenCaptureKit may reset its timeline during a transition.
+                // Recreate the encoder/config rather than enqueueing backwards
+                // timestamps into the same compression session.
+                video.close();lastVideo = -Double.infinity
+            }
+            guard pts-lastVideo>=0.95/Double(fps),transport.canAcceptRawVideoFrame()else{return}
             lastVideo=pts;video.encode(sample)
         }else if type == .audio {
             do{
