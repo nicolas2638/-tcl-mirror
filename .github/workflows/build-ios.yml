@@ -3,7 +3,7 @@ name: Build iPhone IPA (unsigned)
 'on':
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, tcl-mirror-ipa-finalisation]
     paths: ['ios/**', '.github/workflows/build-ios.yml']
 
 permissions:
