@@ -1,4 +1,4 @@
-name: Verify TCL Mirror 0.3.2 (unsigned, no artifact storage)
+name: Verify TCL Mirror 0.3.2 build 5 and package unsigned IPA
 
 'on':
   push:
@@ -99,3 +99,10 @@ jobs:
             'Aucun certificat, compte Apple ni mot de passe n’a été utilisé par ce workflow.' \
             'Compilation réussie ne signifie pas recopie écran/son validée sur appareils.' \
             > LIRE-AVANT-INSTALLATION.txt
+      - name: Save tested unsigned 0.3.2 IPA
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: TCL-Mirror-iPhone-0.3.2-unsigned
+          path: output/
+          if-no-files-found: error
+          retention-days: 1
