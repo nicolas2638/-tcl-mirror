@@ -71,7 +71,7 @@ struct MirrorView:View {
                         }
                     }
                 }
-                Section("TCL Mirror 0.3.1") {Text("Ouvre le récepteur TCL Mirror sur la télévision. Autorise l’écran entier et attends la première image. Retourne ensuite à l’accueil sans forcer la fermeture de TCL Mirror. Les deux appareils doivent partager le réseau local.").font(.footnote)}
+                Section("TCL Mirror 0.3.2 · test") {Text("Ouvre le récepteur TCL Mirror sur la télévision. Autorise l’écran entier et attends la première image. Retourne ensuite à l’accueil sans forcer la fermeture de TCL Mirror. Les deux appareils doivent partager le réseau local.").font(.footnote)}
             }.navigationTitle("TCL Mirror")
             .onReceive(discovery.$televisions) { televisions in
                 // A receiver chooses a new port when restarted. Refresh it from Bonjour
