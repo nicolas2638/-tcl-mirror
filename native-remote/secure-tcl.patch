@@ -1,0 +1,1235 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index c24360e..8edf20e 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -3,40 +3,18 @@ plugins {
+     id("org.jetbrains.kotlin.android")
+ }
+ 
+-// Auto-detect GitHub owner/repo from `git remote get-url origin` for the in-app updater.
+-fun detectGitHubRemote(): Pair<String, String> {
+-    return try {
+-        val process = ProcessBuilder("git", "remote", "get-url", "origin")
+-            .directory(rootProject.projectDir)
+-            .redirectErrorStream(true)
+-            .start()
+-        val raw = process.inputStream.bufferedReader().use { it.readText().trim() }
+-        process.waitFor()
+-        val match = Regex("github\\.com[:/]([^/]+)/([^/]+?)(?:\\.git)?$").find(raw)
+-        if (match != null) {
+-            match.groupValues[1] to match.groupValues[2]
+-        } else {
+-            "rvcool5" to "native-tv-remote-android-tv-homekit-support"
+-        }
+-    } catch (_: Throwable) {
+-        "rvcool5" to "native-tv-remote-android-tv-homekit-support"
+-    }
+-}
+-
+-val (githubOwner, githubRepo) = detectGitHubRemote()
+-
+ android {
+     namespace = "com.homekit.tvbridge"
+     compileSdk = 34
+ 
+     defaultConfig {
+-        applicationId = "com.homekit.tvbridge"
+-        minSdk = 26
++        applicationId = "be.nico.tclremote"
++        minSdk = 28
+         targetSdk = 34
+-        versionCode = 4
+-        versionName = "1.0.3"
+-        buildConfigField("String", "GITHUB_OWNER", "\"$githubOwner\"")
+-        buildConfigField("String", "GITHUB_REPO", "\"$githubRepo\"")
++        versionCode = 1
++        versionName = "0.1.0"
++
++
+     }
+ 
+     buildTypes {
+@@ -74,15 +52,15 @@ android {
+         create("sony") {
+             dimension = "mode"
+             buildConfigField("boolean", "UNIVERSAL_MODE", "false")
+-            resValue("string", "app_name", "NativeTV Remote")
++            resValue("string", "app_name", "TCL Remote Test")
+             resValue("string", "app_subtitle", "Remote for Apple Devices Users • Sony Bravia Edition")
+             versionNameSuffix = "-sony"
+         }
+         create("universal") {
+             dimension = "mode"
+             buildConfigField("boolean", "UNIVERSAL_MODE", "true")
+-            resValue("string", "app_name", "NativeTV Remote")
+-            resValue("string", "app_subtitle", "Remote for Apple Devices Users")
++            resValue("string", "app_name", "TCL Remote Test")
++            resValue("string", "app_subtitle", "Télécommande iPhone sur Wi-Fi local")
+             versionNameSuffix = "-universal"
+         }
+     }
+@@ -93,7 +71,7 @@ android {
+         val ver = variant.versionName.substringBefore('-')
+         outputs.all {
+             val output = this as com.android.build.gradle.internal.api.BaseVariantOutputImpl
+-            output.outputFileName = "NativeTVRemote-$flavor-v$ver.apk"
++            output.outputFileName = "TCL-Remote-$flavor-v$ver.apk"
+         }
+     }
+ 
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 3747887..0b0db3d 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -18,11 +18,10 @@
+     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+     <uses-permission android:name="android.permission.WAKE_LOCK" />
++    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+-    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
+ 
+     <!-- Android 11+ package visibility for Apple Home TV app launcher inputs -->
+     <queries>
+@@ -51,7 +50,7 @@
+ 
+     <application
+         android:name=".HomekitTvApp"
+-        android:allowBackup="true"
++        android:allowBackup="false"
+         android:banner="@drawable/tv_banner"
+         android:icon="@mipmap/ic_launcher"
+         android:label="@string/app_name"
+@@ -84,7 +83,7 @@
+         <receiver
+             android:name=".receiver.BootReceiver"
+             android:enabled="true"
+-            android:exported="true">
++            android:exported="false">
+             <intent-filter>
+                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                 <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+@@ -92,15 +91,6 @@
+             </intent-filter>
+         </receiver>
+ 
+-        <provider
+-            android:name="androidx.core.content.FileProvider"
+-            android:authorities="${applicationId}.fileprovider"
+-            android:exported="false"
+-            android:grantUriPermissions="true">
+-            <meta-data
+-                android:name="android.support.FILE_PROVIDER_PATHS"
+-                android:resource="@xml/file_paths" />
+-        </provider>
+ 
+     </application>
+ 
+diff --git a/app/src/main/java/com/homekit/tvbridge/auth/HapAuthStore.kt b/app/src/main/java/com/homekit/tvbridge/auth/HapAuthStore.kt
+index b5b87ea..b29757c 100644
+--- a/app/src/main/java/com/homekit/tvbridge/auth/HapAuthStore.kt
++++ b/app/src/main/java/com/homekit/tvbridge/auth/HapAuthStore.kt
+@@ -25,7 +25,7 @@ class HapAuthStore(
+     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+     private val users = ConcurrentHashMap<String, PairedUser>()
+ 
+-    private val pin: String
++    @Volatile private var pin: String
+     private val setupId: String
+     private val mac: String
+     private val salt: BigInteger
+@@ -128,6 +128,8 @@ class HapAuthStore(
+ 
+     fun resetPairings() {
+         users.clear()
++        pin = generateValidPin()
++        prefs.edit().putString(KEY_PIN, pin).commit()
+         persistUsers()
+         Log.i(tag, "Cleared all paired HomeKit controllers")
+         onPairingsChanged(0)
+diff --git a/app/src/main/java/com/homekit/tvbridge/control/TvAppLauncher.kt b/app/src/main/java/com/homekit/tvbridge/control/TvAppLauncher.kt
+index 9d91d77..1814867 100644
+--- a/app/src/main/java/com/homekit/tvbridge/control/TvAppLauncher.kt
++++ b/app/src/main/java/com/homekit/tvbridge/control/TvAppLauncher.kt
+@@ -186,74 +186,6 @@ object TvAppLauncher {
+     }
+ 
+     fun freeTvMemoryAsync(context: Context) {
+-        val appContext = context.applicationContext
+-        worker.execute {
+-            freeTvMemorySync(appContext)
+-        }
+-    }
+-
+-    fun freeTvMemorySync(context: Context) {
+-        try {
+-            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+-                ?: run {
+-                    BridgeState.recordEvent("Kill All Apps failed: ActivityManager unavailable")
+-                    return
+-                }
+-
+-            val before = ActivityManager.MemoryInfo()
+-            am.getMemoryInfo(before)
+-
+-            val selfPkg = context.packageName
+-            val killedPackages = mutableSetOf<String>()
+-
+-            // Loop through all installed non-system user apps (excluding ourselves).
+-            val installedApps = try {
+-                context.packageManager.getInstalledApplications(0)
+-            } catch (t: Throwable) {
+-                Log.w(TAG, "getInstalledApplications failed", t)
+-                emptyList()
+-            }
+-            for (appInfo in installedApps) {
+-                val isSystem = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+-                val pkg = appInfo.packageName
+-                if (!isSystem && pkg != null && pkg != selfPkg) {
+-                    try {
+-                        am.killBackgroundProcesses(pkg)
+-                        killedPackages.add(pkg)
+-                    } catch (_: Throwable) {
+-                    }
+-                }
+-            }
+-
+-            try {
+-                Thread.sleep(250L)
+-            } catch (_: InterruptedException) {
+-            }
+-
+-            val after = ActivityManager.MemoryInfo()
+-            am.getMemoryInfo(after)
+-
+-            val freedBytes = (after.availMem - before.availMem).coerceAtLeast(0L)
+-            val freedMb = freedBytes / (1024L * 1024L)
+-            val freeMb = after.availMem / (1024L * 1024L)
+-            val killedCount = killedPackages.size
+-
+-            val summary = "Killed $killedCount apps • Freed $freedMb MB RAM (Free: $freeMb MB)"
+-            Log.i(TAG, summary)
+-            BridgeState.recordEvent("$summary — OK")
+-
+-            val appContext = context.applicationContext
+-            mainHandler.post {
+-                try {
+-                    Toast.makeText(appContext, summary, Toast.LENGTH_LONG).show()
+-                } catch (t: Throwable) {
+-                    Log.w(TAG, "Toast failed", t)
+-                }
+-            }
+-        } catch (t: Throwable) {
+-            val msg = "Kill All Apps failed: ${t.javaClass.simpleName}: ${t.message}"
+-            Log.w(TAG, msg, t)
+-            BridgeState.recordEvent(msg)
+-        }
++        BridgeState.recordEvent("Memory cleanup disabled in TCL Remote Test")
+     }
+ }
+diff --git a/app/src/main/java/com/homekit/tvbridge/hap/SonyTelevisionAccessory.kt b/app/src/main/java/com/homekit/tvbridge/hap/SonyTelevisionAccessory.kt
+index ce34812..7c78c30 100644
+--- a/app/src/main/java/com/homekit/tvbridge/hap/SonyTelevisionAccessory.kt
++++ b/app/src/main/java/com/homekit/tvbridge/hap/SonyTelevisionAccessory.kt
+@@ -53,7 +53,7 @@ class SonyTelevisionAccessory(
+     private val context: Context,
+     private val backend: TvControlBackend,
+     initialName: String = TvAppLauncher.resolveTvDeviceName(context),
+-    private val baseSerialNumber: String = "SONY-HAP-0001"
++    private val baseSerialNumber: String = "TCL-REMOTE-TEST"
+ ) : TelevisionAccessory, AccessoryWithPowerMode {
+ 
+     private val tag = "SonyTvAccessory"
+@@ -91,7 +91,6 @@ class SonyTelevisionAccessory(
+         data class LaunchApp(val spec: TvAppLauncher.AppInputSpec) : InputAction()
+         data object TvSettings : InputAction()
+         data object WifiSettings : InputAction()
+-        data object FreeMemory : InputAction()
+     }
+ 
+     private data class InputEntry(
+@@ -152,10 +151,10 @@ class SonyTelevisionAccessory(
+             CompletableFuture.completedFuture("$baseSerialNumber-IN$inputId")
+ 
+         override fun getModel(): CompletableFuture<String> =
+-            CompletableFuture.completedFuture("Bravia Input")
++            CompletableFuture.completedFuture("TV Input")
+ 
+         override fun getManufacturer(): CompletableFuture<String> =
+-            CompletableFuture.completedFuture("Sony")
++            CompletableFuture.completedFuture(android.os.Build.MANUFACTURER)
+ 
+         override fun getFirmwareRevision(): CompletableFuture<String> =
+             CompletableFuture.completedFuture(BuildConfig.VERSION_NAME.substringBefore('-'))
+@@ -273,10 +272,10 @@ class SonyTelevisionAccessory(
+             CompletableFuture.completedFuture("$baseSerialNumber-SPK")
+ 
+         override fun getModel(): CompletableFuture<String> =
+-            CompletableFuture.completedFuture("Bravia Speaker")
++            CompletableFuture.completedFuture("TV Speaker")
+ 
+         override fun getManufacturer(): CompletableFuture<String> =
+-            CompletableFuture.completedFuture("Sony")
++            CompletableFuture.completedFuture(android.os.Build.MANUFACTURER)
+ 
+         override fun getFirmwareRevision(): CompletableFuture<String> =
+             CompletableFuture.completedFuture(BuildConfig.VERSION_NAME.substringBefore('-'))
+@@ -389,20 +388,7 @@ class SonyTelevisionAccessory(
+             )
+         )
+ 
+-        add(InputEntry(nextId++, "HDMI 1", InputSourceTypeEnum.HDMI, InputDeviceTypeEnum.TV, InputAction.Hdmi(1)))
+-        add(InputEntry(nextId++, "HDMI 2", InputSourceTypeEnum.HDMI, InputDeviceTypeEnum.TV, InputAction.Hdmi(2)))
+-        add(InputEntry(nextId++, "HDMI 3", InputSourceTypeEnum.HDMI, InputDeviceTypeEnum.TV, InputAction.Hdmi(3)))
+-        add(InputEntry(nextId++, "HDMI 4", InputSourceTypeEnum.HDMI, InputDeviceTypeEnum.TV, InputAction.Hdmi(4)))
+ 
+-        add(
+-            InputEntry(
+-                identifier = nextId,
+-                label = "Kill All Apps & Free Memory",
+-                sourceType = InputSourceTypeEnum.APPLICATION,
+-                deviceType = InputDeviceTypeEnum.OTHER,
+-                action = InputAction.FreeMemory
+-            )
+-        )
+     }
+ 
+     private val inputEntriesById: Map<Int, InputEntry> =
+@@ -451,10 +437,10 @@ class SonyTelevisionAccessory(
+         CompletableFuture.completedFuture(baseSerialNumber)
+ 
+     override fun getModel(): CompletableFuture<String> =
+-        CompletableFuture.completedFuture("Bravia Android TV")
++        CompletableFuture.completedFuture(android.os.Build.MODEL)
+ 
+     override fun getManufacturer(): CompletableFuture<String> =
+-        CompletableFuture.completedFuture("Sony")
++        CompletableFuture.completedFuture(android.os.Build.MANUFACTURER)
+ 
+     override fun getFirmwareRevision(): CompletableFuture<String> =
+         CompletableFuture.completedFuture(BuildConfig.VERSION_NAME.substringBefore('-'))
+@@ -511,10 +497,7 @@ class SonyTelevisionAccessory(
+                 backend.openWifiSettings()
+                 activeIdentifier.set(1)
+             }
+-            is InputAction.FreeMemory -> {
+-                backend.setInput(TvAppLauncher.INPUT_ID_FREE_MEMORY)
+-                activeIdentifier.set(1)
+-            }
++
+         }
+         activeIdCallback?.changed()
+         return CompletableFuture.completedFuture(null)
+diff --git a/app/src/main/java/com/homekit/tvbridge/service/HomekitTvService.kt b/app/src/main/java/com/homekit/tvbridge/service/HomekitTvService.kt
+index 6e79e82..c1c6e6e 100644
+--- a/app/src/main/java/com/homekit/tvbridge/service/HomekitTvService.kt
++++ b/app/src/main/java/com/homekit/tvbridge/service/HomekitTvService.kt
+@@ -173,7 +173,9 @@ class HomekitTvService : Service() {
+                     BridgeState.clearSavedCrash()
+                     serviceScope.launch {
+                         try {
+-                            ensureComponentsOnIo().first.resetPairings()
++                            val store = ensureComponentsOnIo().first
++                            store.resetPairings()
++                            currentPin = store.pin
+                             currentPairedCount = 0
+                             BridgeState.recordEvent("Pairings cleared — re-advertising via NSD/mdnsd (sf=1)")
+                             startHapServerOnIo(forceRestart = true, bumpConfigIndex = true)
+@@ -255,7 +257,8 @@ class HomekitTvService : Service() {
+         val newTv = SonyTelevisionAccessory(
+             context = applicationContext,
+             backend = newBackend,
+-            initialName = deviceName
++            initialName = deviceName,
++            baseSerialNumber = newAuth.mac.replace(":", "")
+         )
+ 
+         authStore = newAuth
+@@ -351,16 +354,8 @@ class HomekitTvService : Service() {
+                 ?: throw IllegalStateException("No LAN IPv4 address found (check Wi-Fi/Ethernet)")
+ 
+             activeAddress = address.hostAddress
+-            val base36Part = setupUri.removePrefix("X-HM://").take(9)
+-            val decoded = java.lang.Long.parseLong(base36Part, 36)
+-            val decodedCat = decoded ushr 31
+-            val decodedFlags = (decoded ushr 27) and 0xFL
+-            val decodedPin = decoded and 0x7FFFFFFL
+-            BridgeState.recordEvent(
+-                "QR: $setupUri (cat=$decodedCat, flags=$decodedFlags[IP], pin=$decodedPin) | SetupID=${store.setupId} | id=${store.mac} | sh=$sh"
+-            )
+-            BridgeState.recordEvent("Starting NSD (mdnsd) & HAP on 0.0.0.0:$HAP_PORT (LAN ${address.hostAddress}, c#=$cNum)…")
+-
++            require(address.isSiteLocalAddress) { "Private LAN IPv4 required" }
++            BridgeState.recordEvent("Starting authenticated HAP on private LAN, c#=$cNum")
+             // Single native Android NsdManager (mdnsd) advertiser — JmDNS completely disabled.
+             val createdAdvertiser = NsdHomekitAdvertiser(applicationContext) { updatedC, _, _ ->
+                 activeConfigIndex = updatedC
+@@ -373,7 +368,8 @@ class HomekitTvService : Service() {
+                 accessory,
+                 StandaloneTvServerFactory.CATEGORY_TELEVISION,
+                 cNum,
+-                createdAdvertiser
++                createdAdvertiser,
++                address
+             )
+ 
+             nsdAdvertiser = createdAdvertiser
+@@ -533,7 +529,7 @@ class HomekitTvService : Service() {
+                     if (ifaceName.startsWith("eth") || ifaceName.startsWith("wlan")) {
+                         val ipv4 = lp?.linkAddresses
+                             ?.mapNotNull { it.address as? Inet4Address }
+-                            ?.firstOrNull { !it.isLoopbackAddress && !it.isLinkLocalAddress }
++                            ?.firstOrNull { it.isSiteLocalAddress && !it.isLoopbackAddress && !it.isLinkLocalAddress }
+                         if (ipv4 != null) return ipv4
+                     }
+                 }
+@@ -547,7 +543,7 @@ class HomekitTvService : Service() {
+                 val name = iface.name ?: continue
+                 if (!name.startsWith("wlan") && !name.startsWith("eth")) continue
+                 for (addr in iface.inetAddresses.toList()) {
+-                    if (addr is Inet4Address && !addr.isLoopbackAddress && !addr.isLinkLocalAddress) {
++                    if (addr is Inet4Address && addr.isSiteLocalAddress && !addr.isLoopbackAddress && !addr.isLinkLocalAddress) {
+                         candidates.add(name to addr)
+                     }
+                 }
+@@ -614,7 +610,7 @@ class HomekitTvService : Service() {
+             ServiceStatus.RUNNING -> if (pairedCount > 0) {
+                 "Running • Paired ($pairedCount) • c#=$activeConfigIndex"
+             } else {
+-                "Pairing Code: $pin"
++                "Ouvre TCL Remote Test pour le code d’association"
+             }
+ 
+             ServiceStatus.STARTING -> "Starting HomeKit Television service…"
+diff --git a/app/src/main/java/com/homekit/tvbridge/ui/MainActivity.kt b/app/src/main/java/com/homekit/tvbridge/ui/MainActivity.kt
+index 38f2ca7..0ef0900 100644
+--- a/app/src/main/java/com/homekit/tvbridge/ui/MainActivity.kt
++++ b/app/src/main/java/com/homekit/tvbridge/ui/MainActivity.kt
+@@ -39,7 +39,6 @@ import com.homekit.tvbridge.service.HomekitTvService
+ import com.homekit.tvbridge.state.BridgeSnapshot
+ import com.homekit.tvbridge.state.BridgeState
+ import com.homekit.tvbridge.state.ServiceStatus
+-import com.homekit.tvbridge.update.GitHubUpdater
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.launch
+ import kotlinx.coroutines.withContext
+@@ -50,10 +49,6 @@ class MainActivity : AppCompatActivity() {
+ 
+     private val tag = "MainActivity"
+     private var binding: ActivityMainBinding? = null
+-    private var availableRelease: GitHubUpdater.ReleaseInfo? = null
+-    private var downloadedApk: File? = null
+-    private var isDownloadingUpdate = false
+-    private var isCheckingUpdates = false
+     private var lastRenderedSetupUri: String = ""
+ 
+     private val notificationPermissionLauncher = registerForActivityResult(
+@@ -76,11 +71,15 @@ class MainActivity : AppCompatActivity() {
+             setContentView(inflated.root)
+ 
+             setupVersionBadge(inflated)
+-            setupPskInput(inflated)
++            inflated.tvTargetApi.text = "Réseau Wi-Fi local uniquement"
++            (inflated.etPsk.parent as? View)?.visibility = View.GONE
++            inflated.tvPskStatus.visibility = View.GONE
++            inflated.btnCheckUpdates.visibility = View.GONE
++            inflated.btnUpdateAvailable.visibility = View.GONE
++            inflated.layoutUpdateProgress.visibility = View.GONE
+             setupButtons(inflated)
+             observeBridgeState()
+             ensureStarted()
+-            checkForUpdates(manual = false)
+         } catch (t: Throwable) {
+             Log.e(tag, "MainActivity onCreate failed", t)
+             BridgeState.recordCrash("MainActivity init error", t)
+@@ -118,66 +117,6 @@ class MainActivity : AppCompatActivity() {
+         b.tvVersionBadge.text = "v${BuildConfig.VERSION_NAME}"
+     }
+ 
+-    private fun setupPskInput(b: ActivityMainBinding) {
+-        val currentPsk = BraviaSettings.getPsk(this)
+-        b.etPsk.setText(currentPsk)
+-        BridgeState.update { it.copy(braviaPsk = currentPsk) }
+-        updatePskStatusLabel(b, currentPsk)
+-
+-        b.btnSavePsk.setOnClickListener {
+-            savePskFromInput(b)
+-        }
+-        b.etPsk.setOnEditorActionListener { _, actionId, event ->
+-            val isDoneAction = actionId == EditorInfo.IME_ACTION_DONE
+-            val isConfirmKey = event != null &&
+-                event.action == KeyEvent.ACTION_DOWN &&
+-                (event.keyCode == KeyEvent.KEYCODE_ENTER ||
+-                    event.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
+-                    event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER)
+-            if (isDoneAction || isConfirmKey) {
+-                savePskFromInput(b)
+-                true
+-            } else {
+-                false
+-            }
+-        }
+-        b.etPsk.setOnKeyListener { _, keyCode, event ->
+-            if (event.action == KeyEvent.ACTION_DOWN &&
+-                (keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER)
+-            ) {
+-                savePskFromInput(b)
+-                true
+-            } else {
+-                false
+-            }
+-        }
+-    }
+-
+-    private fun savePskFromInput(b: ActivityMainBinding) {
+-        val raw = b.etPsk.text?.toString().orEmpty()
+-        val effective = BraviaSettings.savePsk(this, raw)
+-        b.etPsk.setText(effective)
+-        b.etPsk.setSelection(effective.length)
+-        BridgeState.update { it.copy(braviaPsk = effective) }
+-        updatePskStatusLabel(b, effective)
+-        hideKeyboard(b.etPsk)
+-        b.etPsk.clearFocus()
+-        b.btnSavePsk.requestFocus()
+-        BridgeState.recordEvent("Sony PSK saved — applied immediately to X-Auth-PSK")
+-    }
+-
+-    private fun updatePskStatusLabel(b: ActivityMainBinding, psk: String) {
+-        b.tvPskStatus.text = "Active Header: X-Auth-PSK: $psk (blank defaults to 1234)"
+-    }
+-
+-    private fun hideKeyboard(view: View) {
+-        try {
+-            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+-            imm?.hideSoftInputFromWindow(view.windowToken, 0)
+-        } catch (_: Throwable) {
+-        }
+-    }
+-
+     private fun setupButtons(b: ActivityMainBinding) {
+         try {
+             b.btnBatteryOpt.setOnClickListener {
+@@ -188,14 +127,6 @@ class MainActivity : AppCompatActivity() {
+                 FlavorControlFactory.openAccessibilitySettings(this)
+             }
+ 
+-            b.btnUpdateAvailable.setOnClickListener {
+-                onUpdateAvailableClicked()
+-            }
+-
+-            b.btnCheckUpdates.setOnClickListener {
+-                checkForUpdates(manual = true)
+-            }
+-
+             b.btnRestart.setOnClickListener {
+                 try {
+                     HomekitTvService.restart(this)
+@@ -234,151 +165,6 @@ class MainActivity : AppCompatActivity() {
+         }
+     }
+ 
+-    private fun checkForUpdates(manual: Boolean) {
+-        if (isCheckingUpdates || isDownloadingUpdate) return
+-        isCheckingUpdates = true
+-        val b = binding
+-        if (manual && b != null) {
+-            b.btnCheckUpdates.isEnabled = false
+-            BridgeState.recordEvent("Checking GitHub Releases (${GitHubUpdater.owner}/${GitHubUpdater.repo})…")
+-        }
+-
+-        lifecycleScope.launch {
+-            val result = withContext(Dispatchers.IO) {
+-                GitHubUpdater.checkForUpdate()
+-            }
+-            isCheckingUpdates = false
+-            val currentBinding = binding ?: return@launch
+-            currentBinding.btnCheckUpdates.isEnabled = true
+-
+-            when (result) {
+-                is GitHubUpdater.CheckResult.UpdateAvailable -> {
+-                    availableRelease = result.release
+-                    downloadedApk = null
+-                    currentBinding.btnUpdateAvailable.text =
+-                        getString(R.string.btn_update_available, result.release.tagName)
+-                    currentBinding.btnUpdateAvailable.visibility = View.VISIBLE
+-                    BridgeState.recordEvent(
+-                        "Update available: ${result.release.tagName} (${result.release.assetName})"
+-                    )
+-                }
+-
+-                is GitHubUpdater.CheckResult.UpToDate -> {
+-                    availableRelease = null
+-                    currentBinding.btnUpdateAvailable.visibility = View.GONE
+-                    if (manual) {
+-                        BridgeState.recordEvent(
+-                            "App is up to date (v${result.currentVersion}, latest ${result.latestTag}) — OK"
+-                        )
+-                    }
+-                }
+-
+-                is GitHubUpdater.CheckResult.Error -> {
+-                    if (manual) {
+-                        BridgeState.recordEvent("Update check failed: ${result.message}")
+-                    } else {
+-                        Log.w(tag, "Silent update check failed: ${result.message}")
+-                    }
+-                }
+-            }
+-        }
+-    }
+-
+-    private fun onUpdateAvailableClicked() {
+-        val release = availableRelease ?: return
+-        if (isDownloadingUpdate) return
+-
+-        val existing = downloadedApk
+-        if (existing != null && existing.exists() && existing.length() > 0L) {
+-            installDownloadedApk(existing)
+-            return
+-        }
+-
+-        isDownloadingUpdate = true
+-        val b = binding ?: return
+-        b.btnUpdateAvailable.isEnabled = false
+-        b.btnCheckUpdates.isEnabled = false
+-        b.layoutUpdateProgress.visibility = View.VISIBLE
+-        b.progressUpdate.isIndeterminate = release.assetSizeBytes <= 0L
+-        b.progressUpdate.progress = 0
+-        b.tvUpdateProgress.text = "Downloading ${release.assetName}…"
+-        b.btnUpdateAvailable.text = getString(R.string.btn_downloading_update, 0)
+-
+-        lifecycleScope.launch {
+-            try {
+-                val apkFile = withContext(Dispatchers.IO) {
+-                    GitHubUpdater.downloadApk(applicationContext, release) { percent, downloaded, total ->
+-                        runOnUiThread {
+-                            val ui = binding ?: return@runOnUiThread
+-                            if (percent >= 0) {
+-                                ui.progressUpdate.isIndeterminate = false
+-                                ui.progressUpdate.progress = percent
+-                                val dlMb = downloaded / (1024f * 1024f)
+-                                val totMb = total / (1024f * 1024f)
+-                                ui.tvUpdateProgress.text =
+-                                    "Downloading ${release.assetName}: $percent% (${String.format(Locale.US, "%.1f", dlMb)} / ${String.format(Locale.US, "%.1f", totMb)} MB)"
+-                                ui.btnUpdateAvailable.text =
+-                                    getString(R.string.btn_downloading_update, percent)
+-                            } else {
+-                                ui.progressUpdate.isIndeterminate = true
+-                                val dlMb = downloaded / (1024f * 1024f)
+-                                ui.tvUpdateProgress.text =
+-                                    "Downloading ${release.assetName}: ${String.format(Locale.US, "%.1f", dlMb)} MB…"
+-                            }
+-                        }
+-                    }
+-                }
+-
+-                downloadedApk = apkFile
+-                isDownloadingUpdate = false
+-                val ui = binding ?: return@launch
+-                ui.progressUpdate.isIndeterminate = false
+-                ui.progressUpdate.progress = 100
+-                ui.tvUpdateProgress.text = "Download complete — launching installer…"
+-                ui.btnUpdateAvailable.isEnabled = true
+-                ui.btnCheckUpdates.isEnabled = true
+-                ui.btnUpdateAvailable.text = "Install ${release.tagName}"
+-                BridgeState.recordEvent("Update ${release.tagName} downloaded -> HTTP 200 OK")
+-
+-                installDownloadedApk(apkFile)
+-            } catch (t: Throwable) {
+-                isDownloadingUpdate = false
+-                val ui = binding ?: return@launch
+-                ui.btnUpdateAvailable.isEnabled = true
+-                ui.btnCheckUpdates.isEnabled = true
+-                ui.layoutUpdateProgress.visibility = View.GONE
+-                ui.btnUpdateAvailable.text =
+-                    getString(R.string.btn_update_available, release.tagName)
+-                BridgeState.recordEvent("Update download error: ${t.message ?: t.javaClass.simpleName}")
+-            }
+-        }
+-    }
+-
+-    private fun installDownloadedApk(apkFile: File) {
+-        if (!GitHubUpdater.canInstallPackages(this)) {
+-            AlertDialog.Builder(this)
+-                .setTitle(R.string.install_permission_title)
+-                .setMessage(R.string.install_permission_message)
+-                .setNegativeButton(R.string.cancel, null)
+-                .setPositiveButton(R.string.open_settings) { _, _ ->
+-                    try {
+-                        startActivity(GitHubUpdater.createUnknownSourcesIntent(this))
+-                    } catch (t: Throwable) {
+-                        BridgeState.recordEvent("Failed opening install settings: ${t.message}")
+-                    }
+-                }
+-                .show()
+-            return
+-        }
+-
+-        try {
+-            GitHubUpdater.launchInstaller(this, apkFile)
+-        } catch (t: Throwable) {
+-            Log.e(tag, "Failed launching APK installer", t)
+-            BridgeState.recordEvent("Installer launch error: ${t.message ?: t.javaClass.simpleName}")
+-        }
+-    }
+-
+     private fun updateBatteryOptimizationButton() {
+         val b = binding ?: return
+         val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+@@ -442,7 +228,8 @@ class MainActivity : AppCompatActivity() {
+ 
+     private fun render(snapshot: BridgeSnapshot) {
+         val b = binding ?: return
+-        b.tvPairingCode.text = snapshot.pairingCode
++        b.tvPairingCode.text = if (snapshot.pairedCount > 0) "Associé" else snapshot.pairingCode
++        b.ivPairingQr.visibility = if (snapshot.pairedCount > 0) View.INVISIBLE else View.VISIBLE
+         if (snapshot.setupUri.isNotBlank() && snapshot.setupUri != lastRenderedSetupUri) {
+             HomeKitQrGenerator.generate(snapshot.setupUri, 512)?.let { bmp ->
+                 b.ivPairingQr.setImageBitmap(bmp)
+@@ -477,7 +264,6 @@ class MainActivity : AppCompatActivity() {
+             "HAP Endpoint: ${snapshot.hostAddress}"
+         }
+         b.tvMac.text = "Accessory ID: ${snapshot.macAddress}"
+-        updatePskStatusLabel(b, snapshot.braviaPsk)
+ 
+         b.tvPairedState.text = when {
+             snapshot.errorMessage != null -> snapshot.errorMessage
+diff --git a/app/src/main/java/com/homekit/tvbridge/update/GitHubUpdater.kt b/app/src/main/java/com/homekit/tvbridge/update/GitHubUpdater.kt
+deleted file mode 100644
+index 9ba2ca0..0000000
+--- a/app/src/main/java/com/homekit/tvbridge/update/GitHubUpdater.kt
++++ /dev/null
+@@ -1,262 +0,0 @@
+-package com.homekit.tvbridge.update
+-
+-import android.content.Context
+-import android.content.Intent
+-import android.net.Uri
+-import android.os.Build
+-import android.provider.Settings
+-import android.util.Log
+-import androidx.core.content.FileProvider
+-import com.homekit.tvbridge.BuildConfig
+-import okhttp3.OkHttpClient
+-import okhttp3.Request
+-import org.json.JSONObject
+-import java.io.File
+-import java.io.FileOutputStream
+-import java.util.concurrent.TimeUnit
+-
+-/**
+- * Checks GitHub Releases (auto-detected from git remote at build time) for a newer APK
+- * matching the current build flavor (`sony` or `universal`), downloads it to cacheDir
+- * with progress callbacks, and launches Android's package installer via FileProvider.
+- */
+-object GitHubUpdater {
+-    private const val TAG = "GitHubUpdater"
+-    private const val UPDATES_DIR = "updates"
+-
+-    private val httpClient = OkHttpClient.Builder()
+-        .connectTimeout(10, TimeUnit.SECONDS)
+-        .readTimeout(60, TimeUnit.SECONDS)
+-        .writeTimeout(15, TimeUnit.SECONDS)
+-        .followRedirects(true)
+-        .followSslRedirects(true)
+-        .build()
+-
+-    data class ReleaseInfo(
+-        val tagName: String,
+-        val version: String,
+-        val htmlUrl: String,
+-        val assetName: String,
+-        val downloadUrl: String,
+-        val assetSizeBytes: Long
+-    )
+-
+-    sealed class CheckResult {
+-        data class UpdateAvailable(val release: ReleaseInfo) : CheckResult()
+-        data class UpToDate(val currentVersion: String, val latestTag: String) : CheckResult()
+-        data class Error(val message: String) : CheckResult()
+-    }
+-
+-    val owner: String get() = BuildConfig.GITHUB_OWNER
+-    val repo: String get() = BuildConfig.GITHUB_REPO
+-    val flavorToken: String get() = if (BuildConfig.UNIVERSAL_MODE) "universal" else "sony"
+-    val latestApiUrl: String get() = "https://api.github.com/repos/$owner/$repo/releases/latest"
+-    val latestPageUrl: String get() = "https://github.com/$owner/$repo/releases/latest"
+-
+-    /**
+-     * Queries GitHub Releases latest endpoint and compares `tag_name` against
+-     * `BuildConfig.VERSION_NAME` (ignoring leading 'v' and flavor suffix).
+-     */
+-    fun checkForUpdate(): CheckResult {
+-        if (owner.isBlank() || repo.isBlank()) {
+-            return CheckResult.Error("GitHub repository not configured")
+-        }
+-
+-        return try {
+-            val request = Request.Builder()
+-                .url(latestApiUrl)
+-                .header("Accept", "application/vnd.github+json")
+-                .header("User-Agent", "NativeTVRemote/${BuildConfig.VERSION_NAME}")
+-                .get()
+-                .build()
+-
+-            httpClient.newCall(request).execute().use { response ->
+-                val body = response.body?.string().orEmpty()
+-                if (!response.isSuccessful) {
+-                    return CheckResult.Error("GitHub HTTP ${response.code}")
+-                }
+-                val json = JSONObject(body)
+-                val tagName = json.optString("tag_name", "").trim()
+-                if (tagName.isBlank()) {
+-                    return CheckResult.Error("Latest release missing tag_name")
+-                }
+-                val htmlUrl = json.optString("html_url", latestPageUrl)
+-                val current = BuildConfig.VERSION_NAME
+-                val remoteNorm = normalizeVersion(tagName)
+-                val localNorm = normalizeVersion(current)
+-
+-                if (compareVersions(remoteNorm, localNorm) <= 0) {
+-                    return CheckResult.UpToDate(currentVersion = localNorm, latestTag = tagName)
+-                }
+-
+-                val assets = json.optJSONArray("assets")
+-                val token = flavorToken.lowercase()
+-                var matchedName: String? = null
+-                var matchedUrl: String? = null
+-                var matchedSize = -1L
+-
+-                if (assets != null) {
+-                    var fallbackName: String? = null
+-                    var fallbackUrl: String? = null
+-                    var fallbackSize = -1L
+-                    for (i in 0 until assets.length()) {
+-                        val asset = assets.optJSONObject(i) ?: continue
+-                        val name = asset.optString("name", "")
+-                        val url = asset.optString("browser_download_url", "")
+-                        if (name.endsWith(".apk", ignoreCase = true) &&
+-                            name.contains(token, ignoreCase = true) &&
+-                            url.isNotBlank()
+-                        ) {
+-                            if (name.startsWith("NativeTVRemote-", ignoreCase = true)) {
+-                                matchedName = name
+-                                matchedUrl = url
+-                                matchedSize = asset.optLong("size", -1L)
+-                                break
+-                            } else if (fallbackName == null) {
+-                                fallbackName = name
+-                                fallbackUrl = url
+-                                fallbackSize = asset.optLong("size", -1L)
+-                            }
+-                        }
+-                    }
+-                    if (matchedName == null && fallbackName != null) {
+-                        matchedName = fallbackName
+-                        matchedUrl = fallbackUrl
+-                        matchedSize = fallbackSize
+-                    }
+-                }
+-
+-                if (matchedName == null || matchedUrl == null) {
+-                    return CheckResult.Error(
+-                        "Update $tagName found, but no $token APK asset attached"
+-                    )
+-                }
+-
+-                CheckResult.UpdateAvailable(
+-                    ReleaseInfo(
+-                        tagName = tagName,
+-                        version = remoteNorm,
+-                        htmlUrl = htmlUrl,
+-                        assetName = matchedName,
+-                        downloadUrl = matchedUrl,
+-                        assetSizeBytes = matchedSize
+-                    )
+-                )
+-            }
+-        } catch (e: Exception) {
+-            Log.w(TAG, "Update check failed", e)
+-            CheckResult.Error("${e.javaClass.simpleName}: ${e.message ?: "network error"}")
+-        }
+-    }
+-
+-    /**
+-     * Downloads the release APK into `context.cacheDir/updates/`.
+-     * Invokes [onProgress] with percent (0..100), or -1 if total size is unknown.
+-     */
+-    fun downloadApk(
+-        context: Context,
+-        release: ReleaseInfo,
+-        onProgress: (percent: Int, downloadedBytes: Long, totalBytes: Long) -> Unit
+-    ): File {
+-        val dir = File(context.cacheDir, UPDATES_DIR).apply {
+-            if (exists()) {
+-                listFiles()?.forEach { runCatching { it.delete() } }
+-            } else {
+-                mkdirs()
+-            }
+-        }
+-
+-        val safeName = release.assetName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+-        val targetFile = File(dir, safeName)
+-
+-        val request = Request.Builder()
+-            .url(release.downloadUrl)
+-            .header("Accept", "application/octet-stream")
+-            .header("User-Agent", "HomeKitTvBridge/${BuildConfig.VERSION_NAME}")
+-            .get()
+-            .build()
+-
+-        httpClient.newCall(request).execute().use { response ->
+-            if (!response.isSuccessful) {
+-                throw IllegalStateException("Download failed: HTTP ${response.code}")
+-            }
+-            val body = response.body ?: throw IllegalStateException("Empty download body")
+-            val total = if (body.contentLength() > 0L) body.contentLength() else release.assetSizeBytes
+-
+-            body.byteStream().use { input ->
+-                FileOutputStream(targetFile).use { output ->
+-                    val buffer = ByteArray(8 * 1024)
+-                    var downloaded = 0L
+-                    var lastPercent = -2
+-                    while (true) {
+-                        val read = input.read(buffer)
+-                        if (read == -1) break
+-                        output.write(buffer, 0, read)
+-                        downloaded += read
+-                        val percent = if (total > 0L) {
+-                            ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
+-                        } else {
+-                            -1
+-                        }
+-                        if (percent != lastPercent) {
+-                            lastPercent = percent
+-                            onProgress(percent, downloaded, total)
+-                        }
+-                    }
+-                    output.flush()
+-                }
+-            }
+-        }
+-
+-        if (!targetFile.exists() || targetFile.length() == 0L) {
+-            throw IllegalStateException("Downloaded APK is empty")
+-        }
+-        return targetFile
+-    }
+-
+-    fun canInstallPackages(context: Context): Boolean {
+-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+-            context.packageManager.canRequestPackageInstalls()
+-        } else {
+-            true
+-        }
+-    }
+-
+-    fun createUnknownSourcesIntent(context: Context): Intent {
+-        return Intent(
+-            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+-            Uri.parse("package:${context.packageName}")
+-        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+-    }
+-
+-    fun launchInstaller(context: Context, apkFile: File) {
+-        val authority = "${context.packageName}.fileprovider"
+-        val apkUri = FileProvider.getUriForFile(context, authority, apkFile)
+-        val intent = Intent(Intent.ACTION_VIEW).apply {
+-            setDataAndType(apkUri, "application/vnd.android.package-archive")
+-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+-        }
+-        context.startActivity(intent)
+-    }
+-
+-    internal fun normalizeVersion(raw: String): String {
+-        return raw.trim()
+-            .removePrefix("v")
+-            .removePrefix("V")
+-            .substringBefore('-')
+-            .trim()
+-    }
+-
+-    internal fun compareVersions(a: String, b: String): Int {
+-        val partsA = a.split('.').map { it.toIntOrNull() ?: 0 }
+-        val partsB = b.split('.').map { it.toIntOrNull() ?: 0 }
+-        val maxLen = maxOf(partsA.size, partsB.size)
+-        for (i in 0 until maxLen) {
+-            val va = partsA.getOrElse(i) { 0 }
+-            val vb = partsB.getOrElse(i) { 0 }
+-            if (va != vb) return va.compareTo(vb)
+-        }
+-        return 0
+-    }
+-}
+diff --git a/app/src/main/java/io/github/hapjava/server/impl/StandaloneTvServerFactory.java b/app/src/main/java/io/github/hapjava/server/impl/StandaloneTvServerFactory.java
+index d7f7ebd..49cefbc 100644
+--- a/app/src/main/java/io/github/hapjava/server/impl/StandaloneTvServerFactory.java
++++ b/app/src/main/java/io/github/hapjava/server/impl/StandaloneTvServerFactory.java
+@@ -28,14 +28,16 @@ public final class StandaloneTvServerFactory {
+         HomekitAccessory tvAccessory,
+         int category,
+         int configurationIndex,
+-        JmdnsHomekitAdvertiser advertiser
++        JmdnsHomekitAdvertiser advertiser, InetAddress localAddress
+     ) throws IOException, ExecutionException, InterruptedException {
+         String name = tvAccessory.getName().get();
+-        int threads = Math.max(2, Runtime.getRuntime().availableProcessors());
++        int threads = Math.min(4, Math.max(2, Runtime.getRuntime().availableProcessors()));
+         // Bind Netty HAP server to 0.0.0.0:port (all IPv4 interfaces, never 127.0.0.1 loopback).
+-        InetAddress wildcard = InetAddress.getByName("0.0.0.0");
++        if (localAddress == null || !localAddress.isSiteLocalAddress()) {
++            throw new IOException("Private LAN address required");
++        }
+         KeepAliveHomekitWebHandler http = new KeepAliveHomekitWebHandler(
+-            wildcard,
++            localAddress,
+             port,
+             threads
+         );
+diff --git a/app/src/main/java/io/github/hapjava/server/impl/http/impl/KeepAliveHomekitWebHandler.java b/app/src/main/java/io/github/hapjava/server/impl/http/impl/KeepAliveHomekitWebHandler.java
+index 9ae6ecb..03fdca9 100644
+--- a/app/src/main/java/io/github/hapjava/server/impl/http/impl/KeepAliveHomekitWebHandler.java
++++ b/app/src/main/java/io/github/hapjava/server/impl/http/impl/KeepAliveHomekitWebHandler.java
+@@ -75,7 +75,7 @@ public class KeepAliveHomekitWebHandler implements HomekitWebHandler {
+         }
+ 
+         bossGroup = new NioEventLoopGroup(1);
+-        workerGroup = new NioEventLoopGroup();
++        workerGroup = new NioEventLoopGroup(Math.min(4, nThreads));
+         blockingExecutorGroup = new DefaultEventExecutorGroup(nThreads);
+ 
+         CompletableFuture<Integer> portFuture = new CompletableFuture<>();
+@@ -111,7 +111,6 @@ public class KeepAliveHomekitWebHandler implements HomekitWebHandler {
+                         new ReadTimeoutHandler(READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                     );
+                     pipeline.addLast("timeoutLogger", new TimeoutLogHandler());
+-                    pipeline.addLast(new LoggingHandler());
+                     pipeline.addLast("http", new HttpResponseEncoderAggregate());
+                     pipeline.addLast(new HttpRequestDecoder());
+                     pipeline.addLast(new HttpObjectAggregator(MAX_POST));
+diff --git a/app/src/main/java/org/slf4j/impl/HapLoggerFactory.kt b/app/src/main/java/org/slf4j/impl/HapLoggerFactory.kt
+index 8614c57..f47a46c 100644
+--- a/app/src/main/java/org/slf4j/impl/HapLoggerFactory.kt
++++ b/app/src/main/java/org/slf4j/impl/HapLoggerFactory.kt
+@@ -122,23 +122,12 @@ private class HapAndroidLogger(loggerName: String) : MarkerIgnoringBase() {
+     }
+ 
+     private fun log(priority: Int, level: String, message: String?, throwable: Throwable?) {
+-        val text = message ?: "(null)"
+-        if (throwable != null) {
+-            Log.println(priority, shortTag, "$text\n${Log.getStackTraceString(throwable)}")
+-        } else {
+-            Log.println(priority, shortTag, text)
+-        }
+-
+-        val shouldSurfaceInUi = isHapRelated && (
+-            priority >= Log.WARN ||
+-                throwable != null ||
+-                name.contains("ConnectionImpl") ||
+-                name.contains("AccessoryHandler") ||
+-                name.contains("HomekitRegistry") ||
+-                name.contains("Pair")
+-            )
+-        if (shouldSurfaceInUi) {
+-            BridgeState.recordHapLog(shortTag, level, text, throwable)
++        // A protocol library can include credentials or request contents in its diagnostics.
++        // Only retain the logger name and severity; no request payload, pairing data or stack text.
++        if (priority >= Log.WARN) {
++            val safe = "HAP $level ($shortTag)"
++            Log.println(priority, shortTag, safe)
++            if (isHapRelated) BridgeState.recordHapLog(shortTag, level, safe, null)
+         }
+     }
+ }
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 34db46b..6f41511 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -1,24 +1,24 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="notification_channel_name">NativeTV Remote Service</string>
++    <string name="notification_channel_name">TCL Remote Test Service</string>
+     <string name="notification_channel_desc">Keeps the Apple HomeKit Television accessory active on the local network</string>
+-    <string name="tv_display_name">NativeTV Remote</string>
+-    <string name="btn_battery_opt">Disable Battery Optimization</string>
+-    <string name="btn_accessibility">Enable Accessibility</string>
+-    <string name="btn_accessibility_enabled">Accessibility Active</string>
++    <string name="tv_display_name">TCL Remote Test</string>
++    <string name="btn_battery_opt">Autoriser service en arrière-plan</string>
++    <string name="btn_accessibility">Activer Accessibilité</string>
++    <string name="btn_accessibility_enabled">Accessibilité activée</string>
+     <string name="btn_save_psk">Save PSK</string>
+     <string name="psk_hint">1234</string>
+-    <string name="btn_restart">Restart Service</string>
+-    <string name="btn_test_api">Test TV Control</string>
++    <string name="btn_restart">Relancer le service</string>
++    <string name="btn_test_api">Tester la télé</string>
+     <string name="btn_check_updates">Check for Updates</string>
+     <string name="btn_update_available">Update Available (%1$s)</string>
+     <string name="btn_downloading_update">Downloading… %1$d%%</string>
+-    <string name="btn_reset_pairings">Reset Pairings</string>
+-    <string name="confirm_reset_title">Reset HomeKit Pairings?</string>
+-    <string name="confirm_reset_message">All paired Apple Home controllers will be removed and a fresh pairing session will be advertised. The 8-digit pairing code will remain available on this screen.</string>
++    <string name="btn_reset_pairings">Réinitialiser les associations</string>
++    <string name="confirm_reset_title">Réinitialiser les associations Maison ?</string>
++    <string name="confirm_reset_message">Les appareils associés seront révoqués. Un nouveau code sera affiché sur la télé.</string>
+     <string name="install_permission_title">Allow App Updates</string>
+-    <string name="install_permission_message">To install the downloaded APK, enable \"Install unknown apps\" for NativeTV Remote in Settings, then press Update Available again.</string>
++    <string name="install_permission_message">To install the downloaded APK, enable \"Install unknown apps\" for TCL Remote Test in Settings, then press Update Available again.</string>
+     <string name="open_settings">Open Settings</string>
+-    <string name="cancel">Cancel</string>
+-    <string name="reset">Reset</string>
++    <string name="cancel">Annuler</string>
++    <string name="reset">Réinitialiser</string>
+ </resources>
+diff --git a/app/src/universal/java/com/homekit/tvbridge/control/FlavorControlFactory.kt b/app/src/universal/java/com/homekit/tvbridge/control/FlavorControlFactory.kt
+index 1763270..683c568 100644
+--- a/app/src/universal/java/com/homekit/tvbridge/control/FlavorControlFactory.kt
++++ b/app/src/universal/java/com/homekit/tvbridge/control/FlavorControlFactory.kt
+@@ -1,100 +1,11 @@
+ package com.homekit.tvbridge.control
+ 
+ import android.content.Context
+-import android.util.Log
+-import com.homekit.tvbridge.bravia.BraviaClient
+-import com.homekit.tvbridge.bravia.BraviaSettings
+-import com.homekit.tvbridge.state.BridgeState
+ import com.homekit.tvbridge.universal.UniversalTvController
+-import io.github.hapjava.characteristics.impl.television.RemoteKeyEnum
+-import java.util.concurrent.Executors
+ 
+-/**
+- * Universal flavor factory: probes http://127.0.0.1/sony/system at startup and
+- * selects Sony Bravia IRCC mode if available, otherwise Universal Android TV mode.
+- */
+ object FlavorControlFactory {
+-    fun create(context: Context): TvControlBackend {
+-        val appContext = context.applicationContext
+-        val braviaClient = BraviaClient(pskProvider = { BraviaSettings.getPsk(appContext) })
+-        val sonyBackend = SonyTvBackend(appContext, braviaClient)
+-        val universalBackend = UniversalTvController(appContext)
+-        return AutoDetectTvBackend(braviaClient, sonyBackend, universalBackend)
+-    }
+-
+-    fun openAccessibilitySettings(context: Context) {
++    fun create(context: Context): TvControlBackend =
++        UniversalTvController(context.applicationContext)
++    fun openAccessibilitySettings(context: Context) =
+         UniversalTvController.openAccessibilitySettings(context)
+-    }
+-}
+-
+-private class AutoDetectTvBackend(
+-    private val braviaClient: BraviaClient,
+-    private val sonyBackend: SonyTvBackend,
+-    private val universalBackend: UniversalTvController
+-) : TvControlBackend {
+-
+-    private val tag = "AutoDetectTvBackend"
+-    private val probeExecutor = Executors.newSingleThreadExecutor { runnable ->
+-        Thread(runnable, "TvModeProbe").apply { isDaemon = true }
+-    }
+-
+-    @Volatile
+-    private var active: TvControlBackend = universalBackend
+-
+-    override val modeName: String
+-        get() = active.modeName
+-
+-    override val showAccessibilityButton: Boolean
+-        get() = active.showAccessibilityButton
+-
+-    override fun initializeAsync() {
+-        BridgeState.update { it.copy(controlMode = "Detecting TV…") }
+-        probeExecutor.execute {
+-            val isSony = try {
+-                braviaClient.probeSonyApiSync()
+-            } catch (t: Throwable) {
+-                Log.w(tag, "Sony probe failed", t)
+-                false
+-            }
+-            active = if (isSony) sonyBackend else universalBackend
+-            val detectedMsg = if (isSony) {
+-                "Auto-detected Sony Bravia IP Control (http://127.0.0.1/sony/system)"
+-            } else {
+-                "Sony API not found on 127.0.0.1 — switched to Universal Android TV Mode"
+-            }
+-            Log.i(tag, detectedMsg)
+-            BridgeState.recordEvent(detectedMsg)
+-            active.initializeAsync()
+-        }
+-    }
+-
+-    override fun sendRemoteKey(key: RemoteKeyEnum) = active.sendRemoteKey(key)
+-
+-    override fun setPower(on: Boolean) = active.setPower(on)
+-
+-    override fun setVolume(volume: Int) = active.setVolume(volume)
+-
+-    override fun stepVolume(increment: Boolean) = active.stepVolume(increment)
+-
+-    override fun setMute(muted: Boolean) = active.setMute(muted)
+-
+-    override fun setInput(identifier: Int) = active.setInput(identifier)
+-
+-    override fun openTvSettings() = active.openTvSettings()
+-
+-    override fun openWifiSettings() = active.openWifiSettings()
+-
+-    override fun getPowerStatusSync(): Boolean? = active.getPowerStatusSync()
+-
+-    override fun getVolumeInfoSync(): Pair<Int, Boolean>? = active.getVolumeInfoSync()
+-
+-    override fun testApiAsync() = active.testApiAsync()
+-
+-    override fun refreshUiState() = active.refreshUiState()
+-
+-    override fun shutdown() {
+-        probeExecutor.shutdownNow()
+-        sonyBackend.shutdown()
+-        universalBackend.shutdown()
+-    }
+ }
+diff --git a/app/src/universal/java/com/homekit/tvbridge/universal/UniversalTvController.kt b/app/src/universal/java/com/homekit/tvbridge/universal/UniversalTvController.kt
+index 6fd25c7..5bde487 100644
+--- a/app/src/universal/java/com/homekit/tvbridge/universal/UniversalTvController.kt
++++ b/app/src/universal/java/com/homekit/tvbridge/universal/UniversalTvController.kt
+@@ -142,7 +142,7 @@ class UniversalTvController(
+         TvAppLauncher.openWifiSettings(appContext)
+     }
+ 
+-    override fun getPowerStatusSync(): Boolean? = true
++    override fun getPowerStatusSync(): Boolean? = (appContext.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager)?.isInteractive
+ 
+     override fun getVolumeInfoSync(): Pair<Int, Boolean>? {
+         val am = audioManager ?: return null
+diff --git a/app/src/universal/res/values/strings_universal.xml b/app/src/universal/res/values/strings_universal.xml
+index 882fc14..0e47471 100644
+--- a/app/src/universal/res/values/strings_universal.xml
++++ b/app/src/universal/res/values/strings_universal.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="accessibility_service_label">NativeTV Remote Control</string>
+-    <string name="accessibility_service_description">Allows NativeTV Remote (Apple HomeKit / iPhone Control Center Remote) to navigate Android TV / Google TV screens without IP Control.</string>
++    <string name="accessibility_service_label">TCL Remote Test</string>
++    <string name="accessibility_service_description">Permet les flèches, OK, retour et accueil depuis un iPhone associé. Peut accéder aux éléments de l’écran pour déplacer la sélection ; aucun texte de l’écran n’est transmis. Désactivez ce service dans Accessibilité pour arrêter la navigation.</string>
+ </resources>
+diff --git a/app/src/universal/res/xml/accessibility_service_config.xml b/app/src/universal/res/xml/accessibility_service_config.xml
+index 8914e23..7c5c39d 100644
+--- a/app/src/universal/res/xml/accessibility_service_config.xml
++++ b/app/src/universal/res/xml/accessibility_service_config.xml
+@@ -2,7 +2,7 @@
+ <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+     android:accessibilityEventTypes="typeWindowStateChanged|typeViewFocused"
+     android:accessibilityFeedbackType="feedbackGeneric"
+-    android:accessibilityFlags="flagDefault|flagIncludeNotImportantViews|flagRetrieveInteractiveWindows"
++    android:accessibilityFlags="flagDefault"
+     android:canPerformGestures="false"
+     android:canRetrieveWindowContent="true"
+     android:description="@string/accessibility_service_description"

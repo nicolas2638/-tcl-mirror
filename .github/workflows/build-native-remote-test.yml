@@ -1,0 +1,56 @@
+name: Build TCL Remote Test Android 9
+on:
+  push:
+    branches: [tcl-native-remote-android9-test]
+    paths: ['native-remote/**', '.github/workflows/build-native-remote-test.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Fetch pinned upstream and apply audited patch
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch v1.0.3 https://github.com/rvcool5/native-tv-remote-android-tv-homekit-support.git upstream
+          test "$(git -C upstream rev-parse HEAD)" = ae13773e2c3ffb7f4047404917615026a38011c9
+          git -C upstream apply --check "$GITHUB_WORKSPACE/native-remote/secure-tcl.patch"
+          git -C upstream apply "$GITHUB_WORKSPACE/native-remote/secure-tcl.patch"
+          python3 native-remote/check.py upstream
+      - name: Build signed Android 9 test APK
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="${JAVA_HOME_17_X64:-$JAVA_HOME}"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          java -version
+          test -f "$ANDROID_HOME/platforms/android-34/android.jar" || sdkmanager "platforms;android-34"
+          test -x "$ANDROID_HOME/build-tools/34.0.0/apksigner" || sdkmanager "build-tools;34.0.0"
+          cd upstream
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:assembleUniversalDebug
+      - name: Verify APK manifest and signature
+        run: |
+          set -euo pipefail
+          mkdir -p output
+          APK="$(find upstream/app/build/outputs/apk/universal/debug -maxdepth 1 -name '*.apk' -print -quit)"
+          test -n "$APK"
+          cp "$APK" output/TCL-Remote-Android9-0.1.0-TEST.apk
+          cp native-remote/README.md output/LIRE-MOI.md
+          cp upstream/LICENSE output/LICENSE-upstream.txt
+          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging output/TCL-Remote-Android9-0.1.0-TEST.apk | tee output/manifest.txt
+          grep -F "package: name='be.nico.tclremote'" output/manifest.txt
+          grep -F "sdkVersion:'28'" output/manifest.txt
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose --print-certs output/TCL-Remote-Android9-0.1.0-TEST.apk | tee output/signature.txt
+          cd output
+          sha256sum TCL-Remote-Android9-0.1.0-TEST.apk > SHA256.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: TCL-Remote-Android9-0.1.0-TEST
+          path: output/
+          if-no-files-found: error
+          retention-days: 1
