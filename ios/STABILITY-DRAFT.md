@@ -1,6 +1,6 @@
 # TCL Mirror — chantier de stabilité après 0.3.1
 
-Cette branche est un **brouillon de code**, pas une IPA livrée ni une version 0.3.2 validée. Aucun changement de récepteur Android TV ni de protocole de sécurité. Le numéro 0.3.1/build 4 reste inchangé jusqu’à la compilation et aux essais.
+Cette branche est un **brouillon de code**, pas une IPA livrée ni une version 0.3.2 validée. Aucun changement de récepteur Android TV ni de protocole de sécurité. Le code de vérification est numéroté 0.3.2/build 5, sans prétendre être une livraison finale.
 
 ## Changements
 - Limite de pression avant encodage : quand la file TCP est occupée au-delà du quart de son budget, ne pas soumettre les nouvelles images brutes. Le son reste indépendant. Les images déjà encodées ne sont jamais supprimées (elles peuvent être nécessaires au décodage H.264). Une saturation grave peut encore arrêter la session.
