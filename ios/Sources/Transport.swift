@@ -207,6 +207,14 @@ final class Transport {
         return "TV : " + text
     }
 
+    // Called only by the independent serial capture sample queue, before
+    // submitting a raw frame to VideoToolbox. Leave room for audio, in-flight
+    // encoder callbacks and the next keyframe. Never drop an already encoded
+    // inter-frame packet, which could break the receiver's reference chain.
+    func canAcceptRawVideoFrame() -> Bool {
+        queue.sync { ready && pending <= maxPending / 4 }
+    }
+
     func send(type: UInt8, pts: UInt64, payload: Data) {
         queue.async { if self.ready { self.sendInternal(type: type, pts: pts, payload: payload) } }
     }
