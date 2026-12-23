@@ -1,10 +1,9 @@
-name: Build iPhone IPA (unsigned)
+name: Verify TCL Mirror 0.3.2 (unsigned, no artifact storage)
 
 'on':
-  workflow_dispatch:
   push:
-    branches: [main, tcl-mirror-ipa-finalisation]
-    paths: ['ios/**', '.github/workflows/build-ios.yml']
+    branches: [tcl-mirror-0-3-2-stability-draft]
+    paths: ['.github/workflows/build-ios.yml']
 
 permissions:
   contents: read
@@ -70,8 +69,8 @@ jobs:
           with open(sys.argv[1], 'rb') as f:
               info = plistlib.load(f)
           assert "screen-capture" in info.get("UIBackgroundModes", []), "Missing background capture mode in final app"
-          assert info.get("CFBundleShortVersionString") == "0.3.1"
-          assert info.get("CFBundleVersion") == "4"
+          assert info.get("CFBundleShortVersionString") == "0.3.2"
+          assert info.get("CFBundleVersion") == "5"
           print("Verified packaged background capture mode and version.")
           PY
           mkdir -p "$RUNNER_TEMP/package/Payload" "$GITHUB_WORKSPACE/output"
@@ -92,25 +91,11 @@ jobs:
           cd "$RUNNER_TEMP/package"
           zip -qry "$GITHUB_WORKSPACE/output/TCL-Mirror-unsigned.ipa" Payload
           cd "$GITHUB_WORKSPACE/output"
-          shasum -a 256 TCL-Mirror-unsigned.ipa > SHA256.txt
+          unzip -t TCL-Mirror-unsigned.ipa
+          shasum -a 256 TCL-Mirror-unsigned.ipa | tee SHA256.txt
           printf '%s\n' \
             'IPA compilée pour iPhone arm64, sans signature de distribution.' \
             'Elle doit être signée avec un profil Apple valide pour ton iPhone avant installation.' \
             'Aucun certificat, compte Apple ni mot de passe n’a été utilisé par ce workflow.' \
             'Compilation réussie ne signifie pas recopie écran/son validée sur appareils.' \
             > LIRE-AVANT-INSTALLATION.txt
-      - name: Save IPA
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: TCL-Mirror-unsigned-IPA
-          path: output/
-          if-no-files-found: error
-          retention-days: 7
-      - name: Save compiler log
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: xcode-build-log
-          path: ${{ runner.temp }}/xcodebuild.log
-          if-no-files-found: ignore
-          retention-days: 7
